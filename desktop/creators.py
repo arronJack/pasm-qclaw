@@ -27,7 +27,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Callable, Dict, List, Optional
+from typing import Callable, List, Optional
 
 def _nowin_kw():
     """Windows 下让 ffmpeg/ffprobe 子进程不弹黑窗（v0.22.1 修复成片时弹窗）。"""

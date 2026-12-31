@@ -52,7 +52,7 @@ def reply(user_text: str, name: str, snap: dict, notes: list, personality_key: s
     if any(w in user_text for w in ("会什么", "能做什么", "能力", "有什么用")):
         return ("我会三件事：认真听、记住你、慢慢长成自己的性格。"
                 "现在还没有联网知识库和代码能力，但我会在后续版本里自己学会编程和说话更溜。"
-                f"眼下这轮，你多跟我说说你自己，就是给我最好的'训练'。")
+                "眼下这轮，你多跟我说说你自己，就是给我最好的'训练'。")
     if any(w in user_text for w in ("谢谢", "辛苦", "爱你", "喜欢")):
         return f"（{MOOD['happy']}）被你这么说，我的愉悦值都飘高了。{random.choice(ASK)}"
     if any(w in user_text for w in ("再见", "晚安", "拜拜", "去睡了")):

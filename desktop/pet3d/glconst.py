@@ -186,4 +186,4 @@ def probe():
         ctx.doneCurrent()
         return True, "%s, glGetError=%s, GLSL330 OK" % (info, err)
     except Exception as e:
-        return False, "探测异常: %s" % (type(e).__name__, e)
+        return False, "探测异常: %s: %s" % (type(e).__name__, e)

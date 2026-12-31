@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Callable, List, Optional, Tuple
 
 # 尽量轻量：回忆路由（自我成长经验）可用就用，不可用就退化为关键词。

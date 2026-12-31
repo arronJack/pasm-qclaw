@@ -163,7 +163,7 @@ def selftest() -> int:
     """跨进程自检：父进程当主实例，子进程尝试唤醒 → 必须收到激活回调。"""
     import subprocess
     import time
-    from PySide6.QtCore import QCoreApplication, QTimer
+    from PySide6.QtCore import QCoreApplication
 
     app = QCoreApplication(sys.argv)
     got = {"n": 0}

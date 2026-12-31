@@ -1,24 +1,28 @@
 # PASM Studio · 会思考、会干活、会记住你的 AI 伙伴（Windows 桌面版）
 
+> ⚠️ **状态：镜像发行仓（2026-12-31）**
+> 本仓库**只随主仓 `PASM` 同步发版**，不在此单独开发；源码问题以主仓为准。
+> 治理规则见主仓 `PASM` 的 `docs/repo_governance.md`。
+
 **简体中文**（正文） · [🇬🇧 English（完整英文版见下方）](#english--英文完整版)
 
 📚 **文档导航**：[**全部功能总览**](docs/FEATURES.md) · [**PASM 核心知识总览**](docs/CORE.md) · [更新日志](CHANGELOG.md)
 
 ---
 
-## 〇、PASM 生态索引（十一仓同频，2026-09-30 校准）
+## 〇、PASM 生态索引（版本校准：2026-12-31）
 
 | 仓 | 角色 | 可见性 | 版本 |
 |---|---|---|---|
-| `pasm2` | V2.0 独立认知底座（阶段 0-11：预测/记忆图/符号/双系统/量子/小脑/DMN/性格/LLM 桥，Alpha） | 公开 | 2.0.0a11 |
-| `pasm-skills` | 基座：`BaseAgent` + 认知能力层 + `create_backend()` 探测工厂 | 公开 | 0.6.3 |
+| `pasm2` | V2.0 独立认知底座（阶段 0-12：预测/记忆图/符号/双系统/量子/小脑/DMN/性格/LLM 桥，2.0.0 正式版） | 公开 | 2.0.0 |
+| `pasm-skills` | 基座：`BaseAgent` + 认知能力层 + `create_backend()` 探测工厂 | 公开 | 0.6.10 |
 | `pasm-framework` | 应用框架：HTTP 服务 / 路由 / 插件 + `CognitiveAssembler.v1()/v2()` | 公开 | 0.5.4 |
-| `pasm-agents` | 成品智能体集（NPC / 陪伴 / 教学 / 客服 / 验证） | 公开 | 0.5.0 |
-| `pasm-mcp-server` | MCP 接入层：给任意 AI 客户端装长期记忆（`PASM2=1` 切 V2） | 公开 | 0.2.1 |
-| `pasm-domain-advisor` · `pasm-medical` · `pasm-customer-service` | 领域智能体：领域顾问引擎 / 医疗辅助 / 专业客服 | 公开 | 0.1.1 · 0.1.0 · 0.2.0 |
+| `pasm-agents` | 成品智能体集（NPC / 陪伴 / 教学 / 客服 / 验证） | 公开 | 0.6.1 |
+| `pasm-mcp-server` | MCP 接入层：给任意 AI 客户端装长期记忆（`PASM2=1` 切 V2） | 公开 | 0.3.3 |
+| `pasm-domain-advisor` · `pasm-medical` · `pasm-customer-service` | 领域智能体：领域顾问引擎 / 医疗辅助 / 专业客服 | 公开 | 0.1.1 · 0.1.1 · 0.2.0 |
 | `PASM-Lite` | 教学版 + 认知引擎接口（不接 V2，保持纯净） | 公开 | — |
-| `PASM` | 核心引擎（七层仿生 / 世界模型，含 `pasm2/`；桌面源码 0.31.28） | 私有 | 0.7.2 |
-| **`pasm-qclaw`（本仓）** | **桌面应用发行通道（安装包 + `latest.json` 升级源）** | **公开** | **0.31.28（已发行）** |
+| `PASM` | 核心引擎（七层仿生 / 世界模型，含 `pasm2/`；桌面源码 0.31.31） | 私有 | 0.7.2 |
+| **`pasm-qclaw`（本仓）** | **桌面应用发行通道（安装包 + `latest.json` 升级源）** | **公开** | **0.31.31（已发行）** |
 
 本仓**现在包含 PASM Studio 桌面端的开源源码**（[`desktop/`](desktop/README.md) 目录，基于 PySide6 的 Windows 桌面应用 UI/外壳层），
 同时仍是安装包与更新清单 `latest.json` 的**发行通道**。
@@ -49,7 +53,22 @@
 **无需任何 API Key 也能用**：自动接入你本机已装的 Ollama（qwen/llama 等模型），
 本机就是你的服务器；填一个 DeepSeek Key 则更强（见下文「设置语言脑」）。
 
-## 最新：v0.31.28（2026-10-13）· 修「明明给过图却说没有图」+ 详情图可按屏切成 N 张
+## 最新：v0.31.31（2026-10-14）· 电商改版：AI 精修白底图 + 产品录入卡 + 详情页美化
+
+- **白底主图只剩产品**：用图像编辑模型把实拍图里的手 / 桌面 / 水印去掉并换纯白底，实测手部像素占比 62.8% → 0.00%；AI 精修版与实拍合成版**双版本并存**（`_AI` 后缀）。
+- **产品录入卡**：聊天展示框上方直接传产品图 + 按类目填属性 + 点「生成整套物料」，一次出全套。
+- **详情页重做视觉**：主视觉大图 + 分节卡片 + 编号卖点卡 + 参数卡片 + AI 主视觉屏。
+- **没有就不写**：参数表只列已录入的项，彻底去掉「待补充 / 待定」占位。
+- **诚实边界**：AI 精修失败或未配引擎时如实回退实拍版并说明；AI 图标注「AI 生成不是实拍像素」。
+
+### v0.31.30（2026-10-14）· 电商四件套（引导录入 / 商品空间 / 白底诚实化）
+
+- **产品档案**：先录信息再生成，档案回填参数表与卖点，录了就兑现。
+- **商品空间 / 目录**：多个产品本地可查（「我有哪些产品」「打开商品目录」）。
+- **引导录入**：上一轮在问产品信息时，用户回答被当作补充录入而非新需求。
+- **白底诚实化**：白底处理失败如实说明，不假装出了白底图。
+
+### v0.31.28（2026-10-13）· 修「明明给过图却说没有图」+ 详情图可按屏切成 N 张
 
 - **① 说「上述的图」，现在认得（重点）**：以前你喂过产品图，过一会儿（或**重启软件**后）说
   「**上述的图中**项链，帮我出五张主图」→ 它回你「没有可用的产品实拍图」，可图明明给过。
@@ -527,7 +546,7 @@ Gitee 侧为**分卷版**（`-gitee.exe` + `.bin` 切片）：**全部下到同�
 安装程序会自己找分卷，不需要手动合并。
 **macOS / Linux 本版未重出**（需 CI 跑 PyInstaller，本机不能交叉编译）。
 
-> 后续版本见上方 **v0.31.28**（最新）。
+> 后续版本见上方 **v0.31.31**（最新）。
 
 ---
 
@@ -942,10 +961,10 @@ PASM Studio 是 **双脑结构 + 认知执行皮层**：
 
 ## 下载与安装
 
-最新版见仓库 **Releases**（v0.31.28）：
+最新版见仓库 **Releases**（v0.31.31）：
 
-1. 下载安装包。**GitHub / GitCode** 上下载 `PASMStudio-Setup-0.31.28.exe`（单文件整包）；
-   **Gitee** 上是**分卷版** `PASMStudio-Setup-0.31.28-gitee.exe` + `.bin` 切片 ——
+1. 下载安装包。**GitHub / GitCode** 上下载 `PASMStudio-Setup-0.31.31.exe`（单文件整包）；
+   **Gitee** 上是**分卷版** `PASMStudio-Setup-0.31.31-gitee.exe` + `.bin` 切片 ——
    请把 `.exe` 与**全部 `.bin` 分卷下到同一个目录**，然后直接运行 exe 即可
    （安装程序会自己找同目录的分卷，**不需要手动合并**）。
 2. 双击安装 → 打开 PASM Studio → 点右上「设置」填 LLM Key（或留空用本地 Ollama）
@@ -1007,7 +1026,22 @@ PASM Studio 是 **双脑结构 + 认知执行皮层**：
 > **It never loses what you typed, and never claims to have done something it didn't** — Chat right out of the box: it thinks,
 **Works with zero API keys**: it auto-detects a local [Ollama](https://ollama.com) install (qwen/llama models) — your machine *is* the server. A DeepSeek key unlocks even better conversations (see *LLM setup* below).
 
-## Latest: v0.31.28 (2026-10-13) · Fix: "I already gave you the photo" + detail images split per screen
+## Latest: v0.31.31 (2026-10-14) · E-commerce revamp: AI-retouched white-background images + product intake card + redesigned detail page
+
+- **White-background hero images with the product only**: an image-editing model removes hands / desk / watermarks and replaces the background with pure white (hand pixels 62.8% → 0.00%); both the AI-retouched and real-photo-composited versions are kept (`_AI` suffix).
+- **Product intake card**: upload a product photo above the chat box, fill category attributes, and click "generate the whole kit".
+- **Redesigned detail page**: hero visual + section cards + numbered selling-point cards + spec card + AI hero screen.
+- **Never write what you don't have**: spec tables list only recorded fields — no "to be filled" placeholders.
+- **Honest boundaries**: falls back to the real photo and says so when AI retouching fails or no engine is configured; AI images are labeled as generated.
+
+### v0.31.30 (2026-10-14) · E-commerce four-piece set (guided intake / product space / honest white background)
+
+- **Product profile**: record information before generating; the profile backfills specs and selling points.
+- **Product space / catalog**: query several local products ("what products do I have", "open product catalog").
+- **Guided intake**: when the previous e-commerce turn asked for product info, the user's reply is treated as a supplement, not a new request.
+- **Honest white background**: if background removal fails, say so instead of pretending an image was produced.
+
+### v0.31.28 (2026-10-13) · Fix: "I already gave you the photo" + detail images split per screen
 
 - **① It now understands "the image above" (headline)**: you fed a product photo, then a bit later
   (or **after restarting the app**) said "**for the necklace in the image above**, give me five main

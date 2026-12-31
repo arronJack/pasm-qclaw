@@ -17,7 +17,7 @@ import os
 import re
 import threading
 import time
-from typing import Callable, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 def _resolve_data_dir() -> str:
     """统一数据目录（v0.30.5）—— 与 worklog / 日志同源，支持 PASM_STUDIO_DIR 覆盖。

@@ -99,7 +99,6 @@ def _config_path() -> str:
 
 def ensure_loaded() -> None:
     """首次使用时从 config.json 读一次（之后只有显式 load_from_cfg 才会变）。"""
-    global _LOADED
     if _LOADED:
         return
     cfg = {}

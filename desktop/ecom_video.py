@@ -33,7 +33,7 @@ from __future__ import annotations
 import os
 import subprocess
 import tempfile
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Tuple
 
 VID_DUR_MAIN = 2.4          # 主图停留秒数（主图视频通行节奏）
 VID_DUR_CROP = 1.6          # 细节图停留秒数

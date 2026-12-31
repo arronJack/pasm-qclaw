@@ -36,7 +36,10 @@ import os
 import re
 import time
 from collections import deque
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, TYPE_CHECKING, Tuple
+
+if TYPE_CHECKING:   # 仅用于类型标注；运行时 Qt 经 _qt() 懒加载，不做顶层导入
+    from PySide6.QtGui import QColor, QImage
 
 SUPPORTED_EXT = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff")
 

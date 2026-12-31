@@ -666,7 +666,7 @@ module.exports = { createOrder, pay, refund, query, verify, signed };
 
 ⚠️ 上线前必须：把 `live` 改成 `true`、`api_key` 换成渠道密钥、
 `notify_url` 换成公网可达地址，并**只用验签通过的回调**改订单状态。
-''' % {"secret": secret, "provider": cfg.get("provider"), "live": cfg.get("live"),
+''' % {"provider": cfg.get("provider"), "live": cfg.get("live"),
        "conf": conf}
 
     s = (stack or "").lower()

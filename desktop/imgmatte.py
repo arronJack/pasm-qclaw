@@ -42,7 +42,7 @@ from __future__ import annotations
 
 import math
 from collections import deque
-from typing import Dict, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 MAX_SIDE = 1400          # 超过就先缩（抠图质量与耗时都要控）
 WORK_SIDE = 560          # 求解 alpha 的工作分辨率

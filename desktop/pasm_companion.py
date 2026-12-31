@@ -59,7 +59,7 @@ import tts as tts_mod
 import audio as audio_mod
 import platform_ops as PLATFORM_OPS   # 跨平台：打开文件 / 在文件管理器中定位（v0.31.1）
 import asr as asr_mod
-from knowledge import learned_bullets, record as kb_record, summarize as kb_summary, read_book as kb_read
+from knowledge import learned_bullets, record as kb_record
 import knowledge
 import todo as todo_mod
 import agent_tools as AT
@@ -8312,7 +8312,7 @@ class CompanionWindow(QMainWindow):
             _sys_budget = GW.budget(_ep[1] or "", _ep[0] or "")
         except Exception:
             _sys_budget = 9000
-        _ROLE0_FULL = (f"规则0【你的真实能力——用户问'你能不能读文件/能不能编程/能不能做网站'时，属于以下能力就回答'能'并直接行动，不要说做不到】：\n"
+        _ROLE0_FULL = ("规则0【你的真实能力——用户问'你能不能读文件/能不能编程/能不能做网站'时，属于以下能力就回答'能'并直接行动，不要说做不到】：\n"
                 f"  · 读本机文件：用户给出路径或文件名（如 D:\\文档\\方案.md）你可以读 txt/md/json/py/csv/js/html/xml/yaml/docx/xlsx/log 并总结、分析、关联上下文。找不到就用找文件能力搜索。\n"
                 f"  · 读文件夹：'分析一下 D:\\报告 里的文件'、'看看 D:\\代码 下有什么' —— 你会真的列出文件夹、读取其中可读文件，再给出清单或分析。\n"
                 f"  · 打开电脑上的东西：'打开微信/计算器/记事本/此电脑'、'打开 D:\\下载'、'打开某个文件的路径' —— 你会真的用系统方式打开它（文件夹会打开资源管理器，文件会用默认程序打开）。\n"
@@ -8362,7 +8362,7 @@ class CompanionWindow(QMainWindow):
             (40, 6, "worldmodel", f"{wm_block}"),
             (40, 7, "applicable", f"{applicable}"),
             (0, 8, "rule5", f"规则5：超出你经历的知识要诚实说明。{proactive}"),
-            (0, 9, "rule6", f"规则6【真实执行纪律 v0.26.1】：用户让你'打开/启动/运行 应用或文件''生成/保存 文档图片文件''上网查/学会 xx'"
+            (0, 9, "rule6", "规则6【真实执行纪律 v0.26.1】：用户让你'打开/启动/运行 应用或文件''生成/保存 文档图片文件''上网查/学会 xx'"
                 f"这类能真实执行的事时，只有对应真实操作已成功，你才可以说'已打开/已生成/已保存/已学会'；"
                 f"若本轮没有真执行（例如只是普通聊天被问到），就如实说明并给怎么做，绝不编造'已帮你打开/已经做好了'这类口嗨。\n"),
             (5, 10, "style", f"{self._style_blocks()}"),
@@ -12715,7 +12715,7 @@ class CompanionWindow(QMainWindow):
             "告诉它具体怎么做（目标 / 何时使用 / 执行步骤 / 输出结构 / 质量红线）。\n"
             "正文里写「调用技能:某技能」可复用另一个技能。\n\n"
             "参考模板：\n" + SKL.SKILL_TEMPLATE[:900],
-            f"## 目标\n\n## 何时使用\n\n## 执行步骤\n1. \n2. \n3. \n\n"
+            "## 目标\n\n## 何时使用\n\n## 执行步骤\n1. \n2. \n3. \n\n"
             f"## 输出结构\n\n## 质量红线\n- \n")
         if not ok6:
             return
@@ -16845,6 +16845,8 @@ class CompanionWindow(QMainWindow):
             pass
         # v0.30.17：登记"文档与演示"效果 —— 效果区的正文就是**成稿本身**，
         # 再加产物路径。用户要看到的是内容，不是一个文件路径。
+        # 先解析标题/分节：_mark_effect 的 title 与后续回执都要用，不能等 try 之后。
+        title, secs = AT._md_sections(md)
         try:
             _k = {"genppt": "ppt", "genxls": "xls", "gendoc": "doc"}.get(kind, "doc")
             _icon = {"genppt": "📽 ", "genxls": "📊 ", "gendoc": "📄 "}.get(kind, "📄 ")
@@ -16855,7 +16857,6 @@ class CompanionWindow(QMainWindow):
                 note="上面是成稿内容，下面是文件路径；要改哪一节直接说。")
         except Exception:
             logging.exception("mark doc effect failed")
-        title, secs = AT._md_sections(md)
         outline = "、".join(h for h, _ in secs[:6])
         if edit_mode:
             return (f"✅ 已按你的要求**更新原文件**（不是另存新文件）：`{path}`\n"
@@ -17671,7 +17672,7 @@ class CompanionWindow(QMainWindow):
                  f"（{len(frames)} 镜）！",
                  f"\n📁 全部文件：`{pkg}`" + ("" if fresh_dir else
                  "\n（本会话重做成片 → 上一版已归档到「旧版_时间」子目录，可对照）"),
-                 f"\n▶ 放映：双击目录里的「播放器.html」（含画面+配音+运镜转场，浏览器直接放）"]
+                 "\n▶ 放映：双击目录里的「播放器.html」（含画面+配音+运镜转场，浏览器直接放）"]
         if mp4:
             lines.append(f"\n🎞 视频成片：`{mp4}`")
         elif not ff:
@@ -18090,8 +18091,9 @@ class CompanionWindow(QMainWindow):
                 self._ui(lambda: self._append("系统", "…MP4 合成完成"))
             except Exception as ex:
                 mp4 = ""
+                _err = str(ex)     # 闭包延迟执行时 except 变量 ex 已被删除（PEP 3110）
                 self._ui(lambda: self._append(
-                    "系统", "…MP4 合成失败（保留 HTML 播放器）：" + str(ex)))
+                    "系统", "…MP4 合成失败（保留 HTML 播放器）：" + _err))
         lines = [f"🎬《{story.get('title') or '未命名'}》成片好了（{len(frames)} 镜）！",
                  f"\n📁 `{pkg}`",
                  "\n▶ 双击目录里的「播放器.html」放映（画面+配音+运镜转场）。"]

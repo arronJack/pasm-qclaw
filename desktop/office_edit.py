@@ -31,7 +31,7 @@ def read_cells(xlsx: str, sheet: str = "", addr: str = "A1", rows: int = 5,
     """读一块区域（从 addr 起 rows×cols），返回二维值表。"""
     _need("openpyxl")
     from openpyxl import load_workbook
-    from openpyxl.utils import range_boundaries, get_column_letter
+    from openpyxl.utils import range_boundaries
     wb = load_workbook(xlsx)
     ws = wb[sheet] if sheet else wb.active
     c1, r1, _c2, _r2 = range_boundaries(addr + ":" + addr)

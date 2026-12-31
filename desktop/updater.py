@@ -23,7 +23,7 @@ import threading
 import urllib.request
 from typing import Callable, Optional
 
-from appinfo import APP_LATEST_URL, APP_VERSION, is_newer
+from appinfo import APP_LATEST_URL, is_newer
 
 DEFAULT_TIMEOUT = 4  # 秒
 CacheFile = os.path.join(os.path.expanduser("~"), ".pasmstudio_last_check.json")

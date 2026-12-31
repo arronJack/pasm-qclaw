@@ -22,6 +22,7 @@ Discord 网关**不强制压缩**：网关地址不带 `compress=zlib-stream` �
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 import urllib.error

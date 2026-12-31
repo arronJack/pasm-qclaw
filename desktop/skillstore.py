@@ -326,7 +326,7 @@ def meta_line(name: str) -> str:
     s = load(name)
     if not s:
         return ""
-    parts = [f"📦 内置" if s["source"] == "builtin" else "🖊 用户自建"]
+    parts = ["📦 内置" if s["source"] == "builtin" else "🖊 用户自建"]
     if s.get("category"):
         parts.append(f"归类：{s['category']}")
     parts.append(f"版本：{s.get('version') or '—'}")

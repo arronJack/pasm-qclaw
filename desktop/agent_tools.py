@@ -397,7 +397,7 @@ def open_app(name: str) -> str:
             try:
                 import webbrowser
                 webbrowser.open("https://www.bing.com")
-                return f"已打开浏览器。"
+                return "已打开浏览器。"
             except Exception as ex:
                 return "!打开浏览器失败：" + str(ex)
         sys32 = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
