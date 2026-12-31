@@ -16,6 +16,8 @@
 
 > 版本号未改：`APP_VERSION` 仍为 `0.31.31`，`latest.json` 未动（0.31.32 安装包尚未构建发布）。
 > 本仓 `desktop/` 与主仓逐字节一致（镜像守卫静态段通过）。
+> **安装包构建步骤已写进 0.31.32 桌面目录：[`desktop/BUILD-0.31.32.md`](desktop/BUILD-0.31.32.md)**（8 步：升版 → PyInstaller → Inno 单文件/分卷 → 冒烟 → 闸门 → 三端上传 → 后改 `latest.json` → tag 推送；含回滚/排错/勾选清单）。
+> 体检：`python tools\release.py doctor`（只读检查 Python 3.12 / PyInstaller / PySide6-Addons / pillow / pasm2>=2.0.1 / Inno Setup 6）。
 
 - **V2 省 token**：近原文封顶（单条 700 字头尾截断、总量 2200 字）+ min-cost 守卫
   （V2 永不比 V1 贵）；brief/替身瘦身。实测 V2 比 V1 省 33.5% ~ 90.8%，真实问答 A/B 持平。

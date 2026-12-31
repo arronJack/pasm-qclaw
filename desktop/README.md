@@ -47,20 +47,39 @@
 
 > 注意：`pasm_desktop.py` 为早期游戏脚手架，勿作入口；PyInstaller spec 指向 `pasm_main.py`。
 
-## 打包流程（Windows）
+## 打包流程（Windows · 0.31.32）
+
+> **0.31.32 安装包还没构建**：`appinfo.py` 仍是 `0.31.31`、发行仓 `latest.json` 仍指 `0.31.31`。
+> **完整 8 步（含三端上传差异、切通道顺序、回滚、排错、验收勾选）见 [`BUILD-0.31.32.md`](BUILD-0.31.32.md)。**
+> 先体检：`python tools\release.py doctor`（只读检查 Python 3.12 / PyInstaller / PySide6-Addons / pasm2 / ISCC，缺项打印 `[MISSING]` 与安装命令）。
 
 ```bat
-:: 1) 编译（构建环境：Python 3.13 venv，装 PySide6 + PyInstaller 6）
-"C:\...\python.exe" -m PyInstaller --noconfirm --clean PASMStudio.spec
-::    -> dist\PASMStudio\PASMStudio.exe（onedir）
+:: 0) 构建环境（一次性）：Python 3.12 + PySide6-Addons + pyinstaller + pillow + pasm2>=2.0.1 + Inno Setup 6
+C:\Python312\python.exe -m pip install -r desktop\requirements.txt pyinstaller pillow "pasm2>=2.0.1"
+C:\Python312\python.exe -c "import PySide6.QtWebEngineWidgets; print('QtWebEngine OK')"
 
-:: 2) 生成安装向导（需 Inno Setup 6；installer.iss 已设 MinVersion=10.0）
-"/c/Program Files (x86)/Inno Setup 6/ISCC.exe" /DAppVersion=0.16.7 desktop/installer.iss
-::    -> installer\PASMStudio-Setup-0.16.7.exe（约 55MB 单文件，可直传 Gitee Release）
+:: 1) PyInstaller（全新 dist_v/build_v 目录；不要 --clean；不要用 build_windows.bat）
+C:\Python312\python.exe -m PyInstaller --noconfirm ^
+  --distpath dist_v0.31.32 --workpath build_v0.31.32 PASMStudio.spec
+::    -> dist_v0.31.32\PASMStudio\PASMStudio.exe（onedir，约 200MB）
+
+:: 2) Inno Setup 6：单文件整包（GitHub）+ 分卷（Gitee，4 个文件）
+"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=0.31.32 ^
+  /DSrcDir=..\dist_v0.31.32\PASMStudio desktop\installer.iss
+"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=0.31.32 ^
+  /DSrcDir=..\dist_v0.31.32\PASMStudio /DGiteeSplit=1 ^
+  /DOutBase=PASMStudio-Setup-0.31.32-gitee desktop\installer.iss
+::    -> installer\PASMStudio-Setup-0.31.32.exe 与 -gitee.exe + -gitee-1/2/3.bin
+
+:: 3) 上传三端 Release 之后，最后才改 ..\pasm-qclaw\latest.json（顺序反了更新通道会指向空包）
 ```
 
-版本号：改 `appinfo.py` 的 `APP_VERSION`（**唯一版本源**），并同步跨平台构建脚本里的默认值
-（`desktop/build_linux.sh` / `desktop/build_macos.sh` 的 `APP_VERSION="${APP_VERSION:-x.y.z}"`）。
+- **唯一版本源**：`appinfo.py` 的 `APP_VERSION`（`PASMStudio.spec` 构建时现读现写 `version_info.txt`）。
+  跨平台脚本默认值：`desktop/build_linux.sh` / `desktop/build_macos.sh` 的 `APP_VERSION="${APP_VERSION:-x.y.z}"`。
+- **不要** `--clean`（本机删除守卫会拦）；**不要** `desktop/build_windows.bat`（旧 CLI 写法，缺 `HIDDEN_IMPORTS`）。
+- 新增桌面模块必须登记 `desktop/build_common.py` 的 `HIDDEN_IMPORTS`（并同步 spec），否则 frozen 版会静默缺功能。
+- 本机现状（2026-12-31 实测）：所有解释器均无 PyInstaller / PySide6（`workbuddy` venv 的 `Scripts\pyinstaller.exe` 只是残壳），
+  Inno Setup 6 已装 → **装好依赖才能出包**。
 
 > ⚠️ **升级通道的 `latest.json` 不在本仓**，而在**公开发行仓 `pasm-qclaw` 的根目录**
 > （`desktop/appinfo.py` 的 `APP_LATEST_URL` 指过去，客户端只读那一份）。
