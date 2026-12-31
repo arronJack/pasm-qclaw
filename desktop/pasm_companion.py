@@ -392,6 +392,7 @@ def remember_img(path: str) -> None:
     except Exception:                                        # noqa: BLE001
         logging.debug("写喂图留档失败", exc_info=True)
 CONFIG = os.path.join(DATA_DIR, "config.json")
+CLOUD_PENDING = os.path.join(DATA_DIR, "cloud_pending.json")   # P1.3：云同步待补队列（本地文件，有界）
 NOTES = os.path.join(DATA_DIR, "user_notes.json")
 HISTORY = os.path.join(DATA_DIR, "chat_last.json")
 PREFS = os.path.join(DATA_DIR, "prefs.json")
@@ -2911,6 +2912,16 @@ class SettingsDialog(QDialog):
             self.cfg["cloud_sync"] = _cs
             if _cs and CLOUD_MEM is not None:
                 CLOUD_MEM.ensure_user_id(self.cfg)
+                # P1.3 自动补同步：配全了就后台补推「待补队列 + 本地已有发言（去重）」；
+                # 还没配全则把本地已有发言也记进待补队列，等下次配全保存时一起补
+                _utts = []
+                try:
+                    _ag = getattr(self.parent(), "agent", None)
+                    _utts = list(getattr(getattr(_ag, "voice", None),
+                                        "_utterances", []) or [])
+                except Exception:              # noqa: BLE001 —— 取不到就只补待补队列
+                    _utts = []
+                CLOUD_MEM.resume_async(self.cfg, CLOUD_PENDING, _utts)
         except Exception:
             logging.exception("保存账号设置失败（其它设置不受影响）")
         _save_json(CONFIG, self.cfg)
@@ -8148,9 +8159,10 @@ class CompanionWindow(QMainWindow):
         # （此前 0.35 且被 6 步随机游走稀释，用户感知不到情绪在变化）
         rw = 0.85 * score if abs(score) > 0.02 else 0.0
         # P1 账号接入：可选云同步（设置里显式开启才推；后台线程 best-effort，失败只记日志）
+        # P1.3：开关开着但地址/Key 还没配全 → 先进本机待补队列，配全保存后自动补推
         try:
             if CLOUD_MEM is not None:
-                CLOUD_MEM.sync_text_async(self.cfg, text)
+                CLOUD_MEM.sync_text_async(self.cfg, text, pending_path=CLOUD_PENDING)
         except Exception:                      # noqa: BLE001
             logging.debug("云记忆同步调度失败（不影响本地对话）", exc_info=True)
         if self._is_v2():

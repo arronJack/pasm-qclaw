@@ -12,19 +12,29 @@ PASM 平台（`server/`，`docs/platform_transition.md` P0/P1 记忆 API）；�
   · `cloud_sync`     开关，默认 False
   · `cloud_user_id`  本机用户标识；首次开启时自动生成 `desktop-…`，可在多台
                      设备上改成同一个值以共享同一份云记忆
+
+自动补同步（P1.3）：开关已开但地址/Key 还没配全时，用户发言先落到本机
+`cloud_pending.json`（有界，保留最近 200 条）；等配置补全并保存（或调用
+`resume_async`）时按顺序补推；同时把本地 V2 已记下的用户原话去重补推一遍，
+让开启云同步前/开启时段的记忆也能到云端（多设备立即对齐）。
 """
 from __future__ import annotations
 
 import json
 import logging
+import os
 import threading
 import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from collections import Counter
+from typing import Dict, List, Optional
 
 DEFAULT_TIMEOUT = 4.0
+PENDING_MAX = 200            # 待补队列上限（与 V2 用户原话窗口 200 一致）
 _UA = "pasm-desktop-cloud/1.0"
+_PENDING_LOCK = threading.RLock()
 
 
 class CloudMemoryError(Exception):
@@ -112,14 +122,170 @@ def client_from_cfg(cfg: dict, timeout: float = DEFAULT_TIMEOUT):
     return c if c.configured() else None
 
 
-def sync_text_async(cfg: dict, text: str):
+# ---------------- 待补队列（开关开着但还没配全时的「自动补同步」） ----------------
+def _load_pending(path: str) -> List[str]:
+    if not path:
+        return []
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict):
+            data = data.get("pending") or []
+        if not isinstance(data, list):
+            return []
+        items = [str(x).strip() for x in data if str(x or "").strip()]
+        return items[-PENDING_MAX:]
+    except Exception:                              # noqa: BLE001 —— 文件不存在/损坏都当空
+        return []
+
+
+def _save_pending(path: str, items: List[str]) -> None:
+    if not path:
+        return
+    clean = [str(x).strip() for x in (items or []) if str(x or "").strip()][-PENDING_MAX:]
+    try:
+        d = os.path.dirname(os.path.abspath(path))
+        if d:
+            os.makedirs(d, exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"pending": clean}, f, ensure_ascii=False)
+        os.replace(tmp, path)
+    except Exception:                              # noqa: BLE001
+        logging.debug("云同步待补队列写入失败（不影响本地对话）", exc_info=True)
+
+
+def pending_count(path: str) -> int:
+    with _PENDING_LOCK:
+        return len(_load_pending(path))
+
+
+def enqueue_pending(path: str, text: str, limit: int = PENDING_MAX) -> int:
+    """把一条发言放进本机待补队列（有界：只留最近 limit 条），返回队列长度。"""
+    t = str(text or "").strip()
+    if not path:
+        return 0
+    with _PENDING_LOCK:
+        items = _load_pending(path)
+        if t:
+            items.append(t)
+        items = items[-max(1, int(limit)):]
+        _save_pending(path, items)
+        return len(items)
+
+
+def flush_pending(cfg: dict, pending_path: str = "",
+                  timeout: float = DEFAULT_TIMEOUT) -> Optional[Dict[str, int]]:
+    """同步版：把待补队列按顺序补推到云端。
+
+    返回 `{"sent", "failed", "remaining"}`；配置仍不齐/未开开关返回 None（不动队列）。
+    遇到网络失败立即停手并保留失败及之后的条目（下次再补，不丢顺序）。
+    """
+    cli = client_from_cfg(cfg, timeout=timeout)
+    if cli is None:
+        return None
+    with _PENDING_LOCK:
+        items = _load_pending(pending_path)
+        if not items:
+            return {"sent": 0, "failed": 0, "remaining": 0}
+        sent = 0
+        fail_at = len(items)
+        for i, t in enumerate(items):
+            try:
+                cli.observe(t)
+                sent += 1
+            except Exception:                      # noqa: BLE001
+                fail_at = i
+                break
+        remaining = items[fail_at:]
+        if sent:
+            _save_pending(pending_path, remaining)
+        return {"sent": sent, "failed": len(items) - sent, "remaining": len(remaining)}
+
+
+def _local_tail(local_texts, limit: int) -> List[str]:
+    out = [str(t).strip() for t in (local_texts or []) if str(t or "").strip()]
+    return out[-max(1, int(limit)):]
+
+
+def _dedupe_against_cloud(cli: "CloudMemoryClient", texts: List[str]) -> List[str]:
+    """云端已有的文本（按次数）不重复补推；查不到就以「全推」保守处理。"""
+    try:
+        res = cli.items(limit=PENDING_MAX)
+        cloud = [str(it.get("text") or "") for it in (res.get("items") or [])]
+    except Exception:                              # noqa: BLE001
+        return list(texts)
+    have = Counter(cloud)
+    out: List[str] = []
+    for t in texts:
+        if have.get(t, 0) > 0:
+            have[t] -= 1
+            continue
+        out.append(t)
+    return out
+
+
+def resume_async(cfg: dict, pending_path: str = "", local_texts=None,
+                 limit: int = PENDING_MAX):
+    """配置补全/开启云同步后的「自动补同步」（后台守护线程，best-effort）。
+
+    做两件事：① 按顺序补推本机待补队列；② 把本地已有用户发言（V2 语音层记下的
+    `_utterances`，取最近 limit 条）去重后补推，使开启云同步之前的记忆也能到云端。
+    开关没开 → 返回 None（什么都不做）；开关开着但配置仍不齐 → 把 local_texts
+    也塞进待补队列（等下次配全再补），返回 None。
+    """
+    if not bool((cfg or {}).get("cloud_sync")):
+        return None
+    local = _local_tail(local_texts, limit)
+    cli = client_from_cfg(cfg)
+    if cli is None:
+        if pending_path:
+            for t in local:
+                enqueue_pending(pending_path, t, limit=limit)
+        return None
+
+    def _run() -> None:
+        try:
+            flush_pending(cfg, pending_path)
+        except Exception:                          # noqa: BLE001
+            logging.debug("云记忆待补队列补推失败（不影响本地对话）", exc_info=True)
+        if not local:
+            return
+        try:
+            cli2 = client_from_cfg(cfg)
+            if cli2 is None:
+                return
+            todo = _dedupe_against_cloud(cli2, local)
+            for i, t in enumerate(todo):
+                try:
+                    cli2.observe(t)
+                except Exception:                  # noqa: BLE001
+                    if pending_path:
+                        for rest in todo[i:]:
+                            enqueue_pending(pending_path, rest, limit=limit)
+                    raise
+        except Exception:                          # noqa: BLE001
+            logging.debug("云记忆本地历史补推失败（不影响本地对话）", exc_info=True)
+
+    th = threading.Thread(target=_run, daemon=True, name="pasm-cloud-resume")
+    th.start()
+    return th
+
+
+def sync_text_async(cfg: dict, text: str, pending_path: str = ""):
     """把一句用户发言 best-effort 推到云端（后台守护线程；失败只记日志）。
 
-    返回线程对象供测试 join；开关未开 / 未配置 / 空文本时返回 None（什么都不做）。
+    返回线程对象供测试 join；开关未开 / 配置错时：开关开着但地址或 Key 还没配全
+    → 先放进本机待补队列（`pending_path` 给了才存），配全后由 `resume_async` 补推；
+    开关未开 / 空文本 → 返回 None（什么都不做）。
     """
     t = str(text or "").strip()
+    if not t:
+        return None
     cli = client_from_cfg(cfg)
-    if cli is None or not t:
+    if cli is None:
+        if pending_path and bool((cfg or {}).get("cloud_sync")):
+            enqueue_pending(pending_path, t)
         return None
 
     def _run() -> None:

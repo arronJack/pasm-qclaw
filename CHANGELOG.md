@@ -3,7 +3,7 @@
 > **版本号说明**：本仓有**三条版本轴**，别混 ——
 > · **引擎/内核** `pasm.__version__`（当前 `0.7.2`）+ `pasm.cognitive.__version__`（`0.8.0`），
 >   与 `pyproject.toml` 的 `version` 必须一致；
-> · **v2.0 独立底座** `pasm2.__version__`（当前 `2.0.0`，独立开发轴，与 `pasm/` 互不依赖；
+> · **v2.0 独立底座** `pasm2.__version__`（当前 `2.0.1`，独立开发轴，与 `pasm/` 互不依赖；
 >   打包配置见 `packaging/pasm2/`，构建 `python tools/build_pasm2_wheel.py --install-test`，
 >   发布记录见 PyPI `pasm2` 与 `docs/pasm2/`）；
 > · **桌面产品** PASM Studio `APP_VERSION`（源码当前 `0.31.31`，见 `desktop/appinfo.py`；**已发布安装包为 `0.31.31`**；本仓不逐版记录桌面发行，发行记录见 `pasm-qclaw/CHANGELOG.md`），
@@ -11,6 +11,21 @@
 >   安装包 82.7MB → 约 200MB。构建环境需要 `PySide6-Addons`（只装 Essentials 拿不到
 >   QtWebEngine 的 Python 绑定，会**静默降级**成原生渲染）。
 >   驱动安装包与升级通道，其发行记录见 `pasm-qclaw/CHANGELOG.md`。
+
+## 0.31.32（未发布）· V2 上下文压缩 2.0 + 可选云同步（☁ 账号）+ 自动补同步
+
+> 版本号未改：`APP_VERSION` 仍为 `0.31.31`，`latest.json` 未动（0.31.32 安装包尚未构建发布）。
+> 本仓 `desktop/` 与主仓逐字节一致（镜像守卫静态段通过）。
+
+- **V2 省 token**：近原文封顶（单条 700 字头尾截断、总量 2200 字）+ min-cost 守卫
+  （V2 永不比 V1 贵）；brief/替身瘦身。实测 V2 比 V1 省 33.5% ~ 90.8%，真实问答 A/B 持平。
+- **☁ 账号页（可选云同步，默认关，本地优先）**：平台地址 + API Key + 开关 + 测试连接；
+  `desktop/cloud_memory.py` 纯标准库客户端（`ping/observe/digest/items/forget`）。
+- **自动补同步**：开关开着但地址/Key 没配全 → 发言存本机 `cloud_pending.json`（有界 200 条），
+  配全保存后后台按序补推，并把本地 V2 已有原话去重补推（`resume_async`）；开关未开不推不排队。
+- **pasm2 2.0.1 门面**：`desktop/pasm2_voice.py` 转发到 PyPI `pasm2.voice`（构建环境需
+  `pasm2>=2.0.1`；`build_common.py` 在构建检查时校验 `pasm2.voice` 可导入）。
+- 构建清单 `desktop/build_common.py` 登记 `cloud_memory`。
 
 ## 0.31.31（2026-10-14）· 电商改版：AI 精修白底图 + 产品录入卡 + 详情页美化
 
