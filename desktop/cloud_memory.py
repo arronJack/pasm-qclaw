@@ -17,11 +17,18 @@ PASM 平台（`server/`，`docs/platform_transition.md` P0/P1 记忆 API）；�
 `cloud_pending.json`（有界，保留最近 200 条）；等配置补全并保存（或调用
 `resume_async`）时按顺序补推；同时把本地 V2 已记下的用户原话去重补推一遍，
 让开启云同步前/开启时段的记忆也能到云端（多设备立即对齐）。
+
+实时心境同源（P1.4）：桌面把 `Pasm2Voice.digest()` 算出的**实时心境**
+（valence / arousal）随发言一起推（`observe(..., mood=...)` → 请求体 `mood`），
+或由 `set_mood` 单独推（`POST /v1/memory/mood`）。云端在 30 分钟内用这份快照
+作为替身心境行（`mood_source=desktop`），与桌面实时心境同一个值；过期/没推过
+才退回按记忆条目算。心境是**实时值**，不进待补队列（补推时它已经过期）。
 """
 from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import threading
 import urllib.error
@@ -48,6 +55,34 @@ def ensure_user_id(cfg: dict) -> str:
         uid = "desktop-" + uuid.uuid4().hex[:12]
         cfg["cloud_user_id"] = uid
     return uid
+
+
+def clean_mood(mood) -> Optional[Dict[str, float]]:
+    """归一化实时心境为 `{"valence": v, "arousal": a}`；非 dict / 非有限数返回 None。"""
+    if not isinstance(mood, dict):
+        return None
+    try:
+        v = float(mood.get("valence"))            # type: ignore[arg-type]
+        a = float(mood.get("arousal") or 0.0)
+    except (TypeError, ValueError):
+        return None
+    if not (math.isfinite(v) and math.isfinite(a)):
+        return None
+    return {"valence": max(-1.0, min(1.0, v)), "arousal": max(0.0, min(1.0, a))}
+
+
+def mood_from_voice(voice) -> Optional[Dict[str, float]]:
+    """从桌面 V2 语音层取**实时心境**（`Pasm2Voice.digest()` 的 valence/arousal）。
+
+    拿不到（非 V2 / 没引擎 / 异常）返回 None —— 调用方就不带 mood 推，云端退回记忆条目心境。
+    """
+    try:
+        d = voice.digest() if (voice is not None and hasattr(voice, "digest")) else None
+    except Exception:                              # noqa: BLE001
+        return None
+    if not isinstance(d, dict) or d.get("valence") is None:
+        return None
+    return clean_mood({"valence": d.get("valence"), "arousal": d.get("arousal")})
 
 
 class CloudMemoryClient:
@@ -96,9 +131,18 @@ class CloudMemoryClient:
         """校验地址与 Key（GET /v1/me）。"""
         return self._req("GET", "/v1/me")
 
-    def observe(self, text: str) -> dict:
-        return self._req("POST", "/v1/memory/observe",
-                         {"user_id": self.user_id, "text": text})
+    def observe(self, text: str, mood: Optional[Dict[str, float]] = None) -> dict:
+        body: Dict[str, object] = {"user_id": self.user_id, "text": text}
+        m = clean_mood(mood)
+        if m is not None:
+            body["mood"] = m
+        return self._req("POST", "/v1/memory/observe", body)
+
+    def set_mood(self, valence: float, arousal: float) -> dict:
+        """只推实时心境快照（不写记忆条目、不占 observe 配额）。"""
+        return self._req("POST", "/v1/memory/mood",
+                         {"user_id": self.user_id, "valence": float(valence),
+                          "arousal": float(arousal)})
 
     def digest(self, max_items: int = 6) -> dict:
         return self._req("GET", "%s?max_items=%d" % (self._user_path("/digest"),
@@ -226,17 +270,19 @@ def _dedupe_against_cloud(cli: "CloudMemoryClient", texts: List[str]) -> List[st
 
 
 def resume_async(cfg: dict, pending_path: str = "", local_texts=None,
-                 limit: int = PENDING_MAX):
+                 limit: int = PENDING_MAX, mood: Optional[Dict[str, float]] = None):
     """配置补全/开启云同步后的「自动补同步」（后台守护线程，best-effort）。
 
     做两件事：① 按顺序补推本机待补队列；② 把本地已有用户发言（V2 语音层记下的
     `_utterances`，取最近 limit 条）去重后补推，使开启云同步之前的记忆也能到云端。
+    另外若给了 `mood`（当前实时心境），配全时顺手推一次心境快照（P1.4 同源）。
     开关没开 → 返回 None（什么都不做）；开关开着但配置仍不齐 → 把 local_texts
-    也塞进待补队列（等下次配全再补），返回 None。
+    也塞进待补队列（等下次配全再补），返回 None（心境不排队：补推时已过期）。
     """
     if not bool((cfg or {}).get("cloud_sync")):
         return None
     local = _local_tail(local_texts, limit)
+    m = clean_mood(mood)
     cli = client_from_cfg(cfg)
     if cli is None:
         if pending_path:
@@ -249,11 +295,16 @@ def resume_async(cfg: dict, pending_path: str = "", local_texts=None,
             flush_pending(cfg, pending_path)
         except Exception:                          # noqa: BLE001
             logging.debug("云记忆待补队列补推失败（不影响本地对话）", exc_info=True)
-        if not local:
-            return
         try:
             cli2 = client_from_cfg(cfg)
             if cli2 is None:
+                return
+            if m is not None:
+                try:
+                    cli2.set_mood(m["valence"], m["arousal"])
+                except Exception:                  # noqa: BLE001 —— 心境 best-effort
+                    logging.debug("云记忆心境同步失败（不影响本地对话）", exc_info=True)
+            if not local:
                 return
             todo = _dedupe_against_cloud(cli2, local)
             for i, t in enumerate(todo):
@@ -272,9 +323,11 @@ def resume_async(cfg: dict, pending_path: str = "", local_texts=None,
     return th
 
 
-def sync_text_async(cfg: dict, text: str, pending_path: str = ""):
+def sync_text_async(cfg: dict, text: str, pending_path: str = "",
+                    mood: Optional[Dict[str, float]] = None):
     """把一句用户发言 best-effort 推到云端（后台守护线程；失败只记日志）。
 
+    带 `mood`（桌面实时心境）时随本次 observe 一起推 → 云端替身心境与桌面同源。
     返回线程对象供测试 join；开关未开 / 配置错时：开关开着但地址或 Key 还没配全
     → 先放进本机待补队列（`pending_path` 给了才存），配全后由 `resume_async` 补推；
     开关未开 / 空文本 → 返回 None（什么都不做）。
@@ -290,7 +343,7 @@ def sync_text_async(cfg: dict, text: str, pending_path: str = ""):
 
     def _run() -> None:
         try:
-            cli.observe(t)
+            cli.observe(t, mood=clean_mood(mood))
         except Exception:                           # noqa: BLE001
             logging.debug("云记忆同步失败（不影响本地对话）", exc_info=True)
 

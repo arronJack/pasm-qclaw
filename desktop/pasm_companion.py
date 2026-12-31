@@ -2915,13 +2915,19 @@ class SettingsDialog(QDialog):
                 # P1.3 自动补同步：配全了就后台补推「待补队列 + 本地已有发言（去重）」；
                 # 还没配全则把本地已有发言也记进待补队列，等下次配全保存时一起补
                 _utts = []
+                _ag = None
                 try:
                     _ag = getattr(self.parent(), "agent", None)
                     _utts = list(getattr(getattr(_ag, "voice", None),
                                         "_utterances", []) or [])
                 except Exception:              # noqa: BLE001 —— 取不到就只补待补队列
                     _utts = []
-                CLOUD_MEM.resume_async(self.cfg, CLOUD_PENDING, _utts)
+                _mood = None
+                try:
+                    _mood = CLOUD_MEM.mood_from_voice(getattr(_ag, "voice", None))
+                except Exception:              # noqa: BLE001 —— 心境拿不到就只补文本
+                    _mood = None
+                CLOUD_MEM.resume_async(self.cfg, CLOUD_PENDING, _utts, mood=_mood)
         except Exception:
             logging.exception("保存账号设置失败（其它设置不受影响）")
         _save_json(CONFIG, self.cfg)
@@ -8158,13 +8164,6 @@ class CompanionWindow(QMainWindow):
         # v0.26.2：情绪反馈系数加大——你这条消息是开心/抱怨会明显带动它的心情
         # （此前 0.35 且被 6 步随机游走稀释，用户感知不到情绪在变化）
         rw = 0.85 * score if abs(score) > 0.02 else 0.0
-        # P1 账号接入：可选云同步（设置里显式开启才推；后台线程 best-effort，失败只记日志）
-        # P1.3：开关开着但地址/Key 还没配全 → 先进本机待补队列，配全保存后自动补推
-        try:
-            if CLOUD_MEM is not None:
-                CLOUD_MEM.sync_text_async(self.cfg, text, pending_path=CLOUD_PENDING)
-        except Exception:                      # noqa: BLE001
-            logging.debug("云记忆同步调度失败（不影响本地对话）", exc_info=True)
         if self._is_v2():
             # ★ V2 无 GridWorld 语义 → **整段 V1 RL 轮必须跳过**。
             #   以前不跳：桥的 act() 返回的是**实体 id**（或 None），
@@ -8199,6 +8198,16 @@ class CompanionWindow(QMainWindow):
                         self.env.reset(); self.agent.reset_episode()
             except Exception:
                 logging.exception("agent grow skipped")
+        # P1 账号接入 + P1.4 实时心境同源：可选云同步（设置里显式开启才推；后台线程
+        # best-effort，失败只记日志）。放在 perceive/learn 之后，带的才是本轮实时心境。
+        # P1.3：开关开着但地址/Key 还没配全 → 先进本机待补队列，配全保存后自动补推
+        try:
+            if CLOUD_MEM is not None:
+                _mood = CLOUD_MEM.mood_from_voice(getattr(self.agent, "voice", None))
+                CLOUD_MEM.sync_text_async(self.cfg, text, pending_path=CLOUD_PENDING,
+                                          mood=_mood)
+        except Exception:                      # noqa: BLE001
+            logging.debug("云记忆同步调度失败（不影响本地对话）", exc_info=True)
         snap = self.agent.snapshot()
         if abs(score) >= 0.3:
             tag = f"{'（你心情不错）' if score > 0 else '（你有点不开心）'}你聊到了：{text.strip()[:28]}"

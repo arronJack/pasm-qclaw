@@ -26,6 +26,11 @@
 - **pasm2 2.0.1 门面**：`desktop/pasm2_voice.py` 转发到 PyPI `pasm2.voice`（构建环境需
   `pasm2>=2.0.1`；`build_common.py` 在构建检查时校验 `pasm2.voice` 可导入）。
 - 构建清单 `desktop/build_common.py` 登记 `cloud_memory`。
+- **实时心境同源（P1.4，2026-12-31 晚）**：`_grow` 把云同步挪到 perceive/learn 之后，
+  随 `observe` 带上 `Pasm2Voice.digest()` 的实时心境（`mood={"valence","arousal"}`）；
+  `cloud_memory.mood_from_voice/clean_mood` + `set_mood`；保存☁账号时 `resume_async(..., mood=)`。
+  云端 30 分钟内用这份快照作替身心境（`mood_source=desktop`），过期退回记忆条目心境。
+  回归 `tests/test_cloud_memory.py` 11 项（新增实时心境随 observe / set_mood / mood_from_voice / resume 推心境）。
 
 ## 0.31.31（2026-10-14）· 电商改版：AI 精修白底图 + 产品录入卡 + 详情页美化
 
