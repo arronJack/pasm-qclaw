@@ -158,6 +158,10 @@ except Exception:
     pass
 import non_resistance as NR      # v0.31.x 非抵抗性对齐闸（宿主层，复用 pasm2）
 try:
+    import cloud_memory as CLOUD_MEM   # P1 账号接入：可选云同步（默认关，本地优先）
+except Exception:
+    CLOUD_MEM = None
+try:
     import videoeng as VE            # 图生视频双引擎（0.21.0）：可选依赖
 except Exception:
     VE = None
@@ -1796,6 +1800,43 @@ class SettingsDialog(QDialog):
         eng_btn.clicked.connect(lambda: EngineDialog(self.cfg, "image", self).exec())
         engrow.addWidget(eng_btn, 1)
         lay.addLayout(engrow)
+        # ── P1：☁ 账号（可选云记忆；默认关，本地优先）──
+        _p_cloud = _tab("☁ 账号")
+        lay = _p_cloud[0]
+        self.platform_url = row("平台地址：", QLineEdit(str(cfg.get("platform_url", ""))))
+        self.platform_url.setPlaceholderText("例如 http://127.0.0.1:8000")
+        self.platform_key = row("API Key：", QLineEdit(str(cfg.get("platform_key", ""))))
+        self.platform_key.setEchoMode(QLineEdit.Password)
+        self.platform_key.setPlaceholderText("pk_…（平台创建租户后发放）")
+        self.cloud_sync = QCheckBox("开启云同步记忆（可选，默认关；本地优先）")
+        self.cloud_sync.setChecked(bool(cfg.get("cloud_sync", False)))
+        self.cloud_sync.setStyleSheet("color:#0f172a;font-size:12px")
+        self.cloud_sync.setToolTip(
+            "开启后：对话中你说的话会在**后台**推送到上面的平台（多设备/换机可共用\n"
+            "同一份云记忆，平台按租户隔离、只认 API Key）；任何网络失败都不影响本地\n"
+            "对话。默认**关闭**：不勾选时桌面端完全不发云端请求。")
+        lay.addWidget(self.cloud_sync)
+        _cuid = str(cfg.get("cloud_user_id") or "").strip() or "（保存后自动生成）"
+        _cidl = QLabel("本机用户标识：%s" % _cuid)
+        _cidl.setStyleSheet("color:#64748b;font-size:11px")
+        lay.addWidget(_cidl)
+        _crow = QHBoxLayout()
+        self.cloud_test_btn = QPushButton("测试连接")
+        self.cloud_test_btn.setCursor(Qt.PointingHandCursor)
+        self.cloud_test_btn.clicked.connect(self._cloud_test)
+        _crow.addWidget(self.cloud_test_btn)
+        self.cloud_status = QLabel("")
+        self.cloud_status.setWordWrap(True)
+        self.cloud_status.setStyleSheet("font-size:11px;color:#64748b")
+        _crow.addWidget(self.cloud_status, 1)
+        lay.addLayout(_crow)
+        _chint = QLabel(
+            "说明：开启后只上传**你的发言文本**（不上传附件、屏幕与文件内容）；"
+            "平台跑着零 LLM 的认知记忆引擎，可随时在平台侧按用户删除（遗忘）。"
+            "不开启则完全本地。")
+        _chint.setWordWrap(True)
+        _chint.setStyleSheet("color:#94a3b8;font-size:11px")
+        lay.addWidget(_chint)
         # ── 第 5 页：🧍 小人（v0.30.9）── 它飞天时的观感，三个滑块
         # 值统一存在 pet_tuning（聊天页头像与桌面浮窗都读它），
         # 拖动即生效、点保存才落盘、取消会回滚（见 _pt_apply / reject）。
@@ -2692,6 +2733,37 @@ class SettingsDialog(QDialog):
         self.sc_status.setStyleSheet(
             "color:%s;font-size:11px" % ("#16a34a" if _ok else "#dc2626"))
 
+    def _cloud_test(self):
+        """☁ 账号页「测试连接」：用当前输入框里的地址/Key 调 GET /v1/me。"""
+        try:
+            import cloud_memory as _cm
+        except Exception as ex:                  # noqa: BLE001
+            self.cloud_status.setText("模块不可用：%s" % str(ex)[:80])
+            self.cloud_status.setStyleSheet("font-size:11px;color:#dc2626")
+            return
+        cli = _cm.CloudMemoryClient(self.platform_url.text().strip(),
+                                    self.platform_key.text().strip(), "probe")
+        if not cli.configured():
+            self.cloud_status.setText("请先填平台地址与 API Key")
+            self.cloud_status.setStyleSheet("font-size:11px;color:#b45309")
+            return
+        self.cloud_status.setText("正在连接…")
+        self.cloud_status.setStyleSheet("font-size:11px;color:#64748b")
+        try:
+            self.cloud_status.repaint()
+        except Exception:                        # noqa: BLE001
+            pass
+        try:
+            me = cli.ping()
+            self.cloud_status.setText(
+                "连接成功：租户 %s · 今日用量 %s/%s"
+                % (me.get("name", "?"), me.get("usage_today", "?"),
+                   me.get("daily_quota", "?")))
+            self.cloud_status.setStyleSheet("font-size:11px;color:#16a34a")
+        except Exception as ex:                  # noqa: BLE001
+            self.cloud_status.setText("连接失败：%s" % str(ex)[:120])
+            self.cloud_status.setStyleSheet("font-size:11px;color:#dc2626")
+
     def reject(self):
         """取消 → 把「小人」三项**回滚**成打开对话框时的值。
 
@@ -2826,6 +2898,21 @@ class SettingsDialog(QDialog):
                 logging.info("接入配置已写入 %d 项", _n)
         except Exception:
             logging.exception("保存接入设置失败（其它设置不受影响）")
+        # ── P1：账号 / 可选云同步（默认关；勾了但没配全要如实提示）──
+        try:
+            self.cfg["platform_url"] = self.platform_url.text().strip()
+            self.cfg["platform_key"] = self.platform_key.text().strip()
+            _cs = bool(self.cloud_sync.isChecked())
+            if _cs and (not self.cfg["platform_url"] or not self.cfg["platform_key"]):
+                QMessageBox.warning(
+                    self, "云同步未配置",
+                    "已勾选「云同步记忆」，但平台地址或 API Key 为空，云同步不会生效"
+                    "（本地对话不受影响）。")
+            self.cfg["cloud_sync"] = _cs
+            if _cs and CLOUD_MEM is not None:
+                CLOUD_MEM.ensure_user_id(self.cfg)
+        except Exception:
+            logging.exception("保存账号设置失败（其它设置不受影响）")
         _save_json(CONFIG, self.cfg)
         # 通知主窗口：名字/唤醒开关可能变了 → 同步监听（含唤醒词热更新）
         # v0.30.14：接入凭据改完 → **热重启**对应通道（否则用户要重开应用才生效，
@@ -8060,6 +8147,12 @@ class CompanionWindow(QMainWindow):
         # v0.26.2：情绪反馈系数加大——你这条消息是开心/抱怨会明显带动它的心情
         # （此前 0.35 且被 6 步随机游走稀释，用户感知不到情绪在变化）
         rw = 0.85 * score if abs(score) > 0.02 else 0.0
+        # P1 账号接入：可选云同步（设置里显式开启才推；后台线程 best-effort，失败只记日志）
+        try:
+            if CLOUD_MEM is not None:
+                CLOUD_MEM.sync_text_async(self.cfg, text)
+        except Exception:                      # noqa: BLE001
+            logging.debug("云记忆同步调度失败（不影响本地对话）", exc_info=True)
         if self._is_v2():
             # ★ V2 无 GridWorld 语义 → **整段 V1 RL 轮必须跳过**。
             #   以前不跳：桥的 act() 返回的是**实体 id**（或 None），

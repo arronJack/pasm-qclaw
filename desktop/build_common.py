@@ -84,6 +84,7 @@ HIDDEN_IMPORTS = [
     'pasm_light',
     'pasm2_bridge',        # v2.0 桥（v0.31.12 起 pasm2 随包分发，设置项可启用）
     'pasm2_voice',         # v2.0 表达/感知层（v0.31.13 起；桥内 try 导入，必须显式声明）
+    'cloud_memory',        # P1 账号接入：可选云同步客户端（纯标准库，pasm_companion try 导入）
     'non_resistance',      # 非抵抗性对齐闸薄适配层（模块内延迟 import pasm2.safety）
     'agent_tools',
     'knowledge',

@@ -1,0 +1,133 @@
+# -*- coding: utf-8 -*-
+"""桌面端可选云记忆（P1 账号接入）：平台地址 + API Key + 用户标识。
+
+定位：**默认关闭、本地优先**。只有设置里显式勾选「开启云同步记忆」并填好
+平台地址与 API Key，才会把用户的发言以 **best-effort 后台线程**推送到
+PASM 平台（`server/`，`docs/platform_transition.md` P0/P1 记忆 API）；任何
+网络/服务失败只记日志，**绝不阻断本地对话**，也不会把本地历史改写到云端。
+
+账号字段（存本机 config.json，与其它设置同一份）：
+  · `platform_url`   平台地址，如 `http://127.0.0.1:8000`
+  · `platform_key`   租户 API Key（`pk_…`，由平台 `/v1/admin/tenants` 发放）
+  · `cloud_sync`     开关，默认 False
+  · `cloud_user_id`  本机用户标识；首次开启时自动生成 `desktop-…`，可在多台
+                     设备上改成同一个值以共享同一份云记忆
+"""
+from __future__ import annotations
+
+import json
+import logging
+import threading
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+
+DEFAULT_TIMEOUT = 4.0
+_UA = "pasm-desktop-cloud/1.0"
+
+
+class CloudMemoryError(Exception):
+    """云记忆调用失败（网络错误 / HTTP 错误 / 响应不是 JSON）。"""
+
+
+def ensure_user_id(cfg: dict) -> str:
+    """取（必要时生成并写回）本机云用户标识。"""
+    uid = str(cfg.get("cloud_user_id") or "").strip()
+    if not uid:
+        uid = "desktop-" + uuid.uuid4().hex[:12]
+        cfg["cloud_user_id"] = uid
+    return uid
+
+
+class CloudMemoryClient:
+    """平台记忆 API 的最小客户端（纯标准库 urllib，零新依赖）。"""
+
+    def __init__(self, base_url: str, api_key: str, user_id: str = "",
+                 timeout: float = DEFAULT_TIMEOUT) -> None:
+        self.base_url = (base_url or "").strip().rstrip("/")
+        self.api_key = (api_key or "").strip()
+        self.user_id = (user_id or "").strip() or "default"
+        self.timeout = float(timeout)
+
+    def configured(self) -> bool:
+        return bool(self.base_url and self.api_key)
+
+    def _req(self, method: str, path: str, body=None):
+        if not self.configured():
+            raise CloudMemoryError("未配置平台地址或 API Key")
+        data = None
+        headers = {"X-API-Key": self.api_key, "User-Agent": _UA,
+                   "Accept": "application/json"}
+        if body is not None:
+            data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        req = urllib.request.Request(self.base_url + path, data=data,
+                                     method=method, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                raw = resp.read().decode("utf-8", "replace")
+                return json.loads(raw or "{}")
+        except urllib.error.HTTPError as ex:
+            detail = ""
+            try:
+                detail = ex.read().decode("utf-8", "replace")[:200]
+            except Exception:                       # noqa: BLE001
+                pass
+            raise CloudMemoryError("HTTP %s %s" % (ex.code, detail or ex.reason)) from None
+        except Exception as ex:                     # noqa: BLE001
+            raise CloudMemoryError(str(ex)) from None
+
+    def _user_path(self, suffix: str) -> str:
+        return "/v1/memory/%s%s" % (urllib.parse.quote(self.user_id, safe=""), suffix)
+
+    # ---- API ----
+    def ping(self) -> dict:
+        """校验地址与 Key（GET /v1/me）。"""
+        return self._req("GET", "/v1/me")
+
+    def observe(self, text: str) -> dict:
+        return self._req("POST", "/v1/memory/observe",
+                         {"user_id": self.user_id, "text": text})
+
+    def digest(self, max_items: int = 6) -> dict:
+        return self._req("GET", "%s?max_items=%d" % (self._user_path("/digest"),
+                                                     max(1, int(max_items))))
+
+    def items(self, limit: int = 50) -> dict:
+        return self._req("GET", "%s?limit=%d" % (self._user_path("/items"),
+                                                 max(1, int(limit))))
+
+    def forget(self) -> dict:
+        return self._req("DELETE", self._user_path(""))
+
+
+def client_from_cfg(cfg: dict, timeout: float = DEFAULT_TIMEOUT):
+    """按配置构造客户端；**开关未开或地址/Key 不全 → 返回 None**（默认不发请求）。"""
+    if not bool((cfg or {}).get("cloud_sync")):
+        return None
+    c = CloudMemoryClient((cfg or {}).get("platform_url") or "",
+                          (cfg or {}).get("platform_key") or "",
+                          (cfg or {}).get("cloud_user_id") or "", timeout=timeout)
+    return c if c.configured() else None
+
+
+def sync_text_async(cfg: dict, text: str):
+    """把一句用户发言 best-effort 推到云端（后台守护线程；失败只记日志）。
+
+    返回线程对象供测试 join；开关未开 / 未配置 / 空文本时返回 None（什么都不做）。
+    """
+    t = str(text or "").strip()
+    cli = client_from_cfg(cfg)
+    if cli is None or not t:
+        return None
+
+    def _run() -> None:
+        try:
+            cli.observe(t)
+        except Exception:                           # noqa: BLE001
+            logging.debug("云记忆同步失败（不影响本地对话）", exc_info=True)
+
+    th = threading.Thread(target=_run, daemon=True, name="pasm-cloud-sync")
+    th.start()
+    return th
