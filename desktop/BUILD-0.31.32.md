@@ -214,9 +214,9 @@ git tag v0.31.32 & git push github v0.31.32 & git push gitcode v0.31.32 & git pu
 - [x] 步骤 3 单文件 1 个（201.8 MB）+ `-gitee` 分卷 4 个，已复制到 `pasm-qclaw\installer\`
 - [x] 步骤 4 冒烟：版本属性 0.31.32.0 / frozen deps 33 项全绿 / no_fake 62 项全绿 / `FROZEN_SMOKE_PASS`（存活 30s、崩溃特征 0、落盘 9 文件）
 - [x] 步骤 5 `run_tests.py` 绿
-- [ ] 步骤 6 三端 Release：Gitee 4 件 + GitCode 1 件已传；**GitHub 未传**（本机 PAT 401，待新令牌补传；
-      换好令牌后一条命令补齐：`python tools/github_release_upload.py --version 0.31.32`，
-      先自动验令牌 401 即停，再复用/创建 Release、传单文件并核对大小）
+- [x] 步骤 6 三端 Release：**Gitee 4 件 + GitCode 1 件 + GitHub 1 件全部已传并核对大小**
+      （GitHub 于 2026-12-31 23:5x 用 `python tools/github_release_upload.py --version 0.31.32`
+      补传：release id 505545297，`PASMStudio-Setup-0.31.32.exe` 201,762,124 字节，`GITHUB_UPLOAD: OK`）
 - [x] 步骤 7 `latest.json` 已改且 `check_versions.py --pypi` = `VERSION_GATE_PASS`
 - [x] 步骤 8 两仓提交、tag、三端推送完成；线上 `latest.json` 版本 = 0.31.32
 
