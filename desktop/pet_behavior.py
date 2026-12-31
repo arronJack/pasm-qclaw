@@ -23,6 +23,11 @@ import os
 import random
 import time
 
+try:                        # v0.31.33：读「专业模式」开关（docs/CHARACTER_PRO_SPEC.md）
+    import pet_tuning as _PT
+except Exception:           # noqa: BLE001  拿不到就不过滤（测试/精简环境兜底）
+    _PT = None
+
 # 动作元数据：
 #   unlock  —— 第几成长阶段才进可用池（"升级解锁"的核心）
 #   energy  —— 该动作的能量需求（高能量性格更爱做高 energy 动作）
@@ -52,6 +57,12 @@ ALL_ACTS = {
     "point": {"unlock": 1, "energy": 0.40, "social": 0.70, "calm": True},
     "heart": {"unlock": 1, "energy": 0.35, "social": 0.90, "calm": True},
 }
+
+# v0.31.33 专业模式（docs/CHARACTER_PRO_SPEC.md）：自主动作白名单 ——
+# 全部是「安静向」小动作：思考 / 致意 / 伸展 / 指引 / 抱臂。
+# 玩具动作（飞天 / 变身 / 比心 / 欢呼 / 撒欢 / 蜷球…）只在
+# 陪伴模式（pet_tuning.pro_mode() == False，默认关）出现。
+PRO_HOBBY = frozenset({"think", "nod", "stretch", "point", "arms"})
 
 # 性格原型 → 行为"种子"（自我设计的基底）。key 为 ARCH_META 的 temper 值。
 #   bias   —— 该性格对各动作的初始偏好倍率（被能量/爱玩因子再缩放）
@@ -305,6 +316,12 @@ class PetBehavior:
         if not self.weights:
             return None
         acts = list(self.weights.keys())
+        # v0.31.33 专业模式：自主动作只从安静向白名单里选；白名单内一个都没有
+        # → 返回 None（本次不动，别硬选玩具动作）。陪伴模式不过滤。
+        if _PT is not None and _PT.pro_mode():
+            acts = [a for a in acts if a in PRO_HOBBY]
+            if not acts:
+                return None
         # 无聊专属动作（如 fly 飞天转圈）：平时压到 0.12 倍，**闲得慌时放大 6 倍**。
         # 这样它不会在正常陪伴中乱冒，而是真正的"自娱自乐"。
         w = []
@@ -418,6 +435,9 @@ def _selftest():
         b.design(persona, 4, arch)
 
     # 权重采样符合偏好（高权重动作出现更多）
+    # v0.31.33：这些"玩具动作"用例先切到**陪伴模式**（专业模式默认开会过滤它们）
+    if _PT is not None:
+        _PT.load_from_cfg({"pet_pro_mode": 0.0})
     b = PetBehavior(d)
     b.design("调皮灵动", 4, {"temper": "playful", "energy": 0.7, "play": 0.7})
     cnt = {}
@@ -432,6 +452,23 @@ def _selftest():
     b.feedback("praise", "ball")
     after = b.weights["ball"]
     chk("夸奖提升 ball 权重", after > before)
+
+    # v0.31.33 专业模式：自主动作只从安静向白名单选，绝不出飞天/玩具动作
+    if _PT is not None:
+        _PT.load_from_cfg({"pet_pro_mode": 1.0})
+        bp = PetBehavior(d)
+        bp.design("调皮灵动", 4, {"temper": "playful", "energy": 0.7, "play": 0.7})
+        cnt_p = {}
+        for _ in range(2000):
+            r = bp.pick()
+            if r:
+                cnt_p[r[0]] = cnt_p.get(r[0], 0) + 1
+        chk("专业模式: 只出安静向动作", bool(cnt_p) and set(cnt_p) <= PRO_HOBBY)
+        chk("专业模式: 不出飞天/玩具动作",
+            "fly" not in cnt_p and "ball" not in cnt_p and "heart" not in cnt_p)
+        chk("专业模式: pick 返回值结构不变",
+            (lambda r: r is None or (len(r) == 3 and r[0] in PRO_HOBBY))(bp.pick()))
+        _PT.load_from_cfg({"pet_pro_mode": 0.0})
 
     # 反馈：被训后高能量动作下降
     b2 = PetBehavior(d)

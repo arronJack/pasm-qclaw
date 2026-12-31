@@ -1838,16 +1838,19 @@ class SettingsDialog(QDialog):
         _chint.setWordWrap(True)
         _chint.setStyleSheet("color:#94a3b8;font-size:11px")
         lay.addWidget(_chint)
-        # ── 第 5 页：🧍 小人（v0.30.9）── 它飞天时的观感，三个滑块
+        # ── 第 5 页：🖼 助理形象（v0.30.9 建，v0.31.33 商业化设定 v2 重排）──
+        # 上半区：专业模式 / 动作幅度 / 形象 DIY（主题一键 + 微调滑块）；
+        # 下半区：陪伴模式区（飞机大小 / 尾气 / 飞天高度）——专业模式开着时置灰且不触发。
         # 值统一存在 pet_tuning（聊天页头像与桌面浮窗都读它），
         # 拖动即生效、点保存才落盘、取消会回滚（见 _pt_apply / reject）。
-        _p_pet = _tab("🧍 小人")
+        _p_pet = _tab("🖼 助理形象")
         _pet_col = _p_pet[0]
         _pet_hint = QLabel(
-            "形象 DIY：拖动「色相 / 饱和度 / 明度」给它换一身配色（色相 0% = 原色），"
-            "「头饰 / 全息天线」勾选框控制头上的耳·角与天线。\n"
-            "飞天观感：先变成飞机形态、机尾拖一条发光尾气、绕着屏幕飞一圈，"
-            "落地前再变回人形。")
+            "专业模式（默认开）：助理只做安静的动作（思考 / 致意 / 伸展 / 指引），"
+            "绝不飞天或变身 —— 它在你工作时安静待命。\n"
+            "形象主题：点下方按钮一键切换配色；也可以拖动「色相 / 饱和度 / 明度」微调。\n"
+            "动作幅度：自主动作的时长与出现频率总控，100% = 与旧版一致。\n"
+            "把「专业模式」关掉 = 陪伴模式（实验性）：恢复全部个性化动作与环屏飞行。")
         _pet_hint.setStyleSheet("color:#64748b;font-size:11px")
         _pet_hint.setWordWrap(True)
         _pet_col.addWidget(_pet_hint)
@@ -1896,7 +1899,27 @@ class SettingsDialog(QDialog):
             _pet_col.addWidget(_sl)
             self._pt_sliders[_key] = _sl
             self._pt_labels[_key] = _val
-        # v0.30.11 #12：一键恢复出厂外观（只回滚「小人」页，不动其它设置）
+        # v0.31.33 形象主题：一键切换（回填控件 → 控件信号自动实时生效）
+        _th_row = QHBoxLayout()
+        _th_lb = QLabel("形象主题：")
+        _th_lb.setStyleSheet("font-size:12px;color:#334155")
+        _th_row.addWidget(_th_lb)
+        _th_row.addStretch(1)
+        for _tname in getattr(PT, "THEMES", {}):
+            _tb = QPushButton(_tname)
+            _tb.setCursor(Qt.PointingHandCursor)
+            _tb.setStyleSheet("font-size:11px;padding:3px 10px;")
+            _tb.setToolTip("一键切换配色（色相 / 饱和度 / 明度 / 头饰）——可再手动微调")
+            _tb.clicked.connect(lambda _=False, tn=_tname: self._pt_apply_theme(tn))
+            _th_row.addWidget(_tb)
+        _pet_col.addLayout(_th_row)
+        # v0.31.33 专业模式联动：专业模式开着 → 陪伴模式区滑块置灰（不触发）
+        try:
+            self._pt_toggles["pet_pro_mode"].toggled.connect(self._pt_sync_pro_gating)
+            self._pt_sync_pro_gating()
+        except Exception:
+            logging.exception("专业模式联动初始化失败")
+        # v0.30.11 #12：一键恢复出厂外观（只回滚「助理形象」页，不动其它设置）
         _rst = QPushButton("恢复默认外观")
         _rst.setCursor(Qt.PointingHandCursor)
         _rst.clicked.connect(self._pt_reset_look)
@@ -2469,6 +2492,43 @@ class SettingsDialog(QDialog):
             PT.load_from_cfg(cur)
         except Exception:
             logging.exception("应用小人头饰设置失败")
+
+    def _pt_apply_theme(self, name):
+        """v0.31.33 形象主题一键切换：回填配色/头饰控件 → 信号自动实时生效。
+
+        与「恢复默认外观」同一套路：不直接写 pet_tuning，
+        而是改控件值让 valueChanged / toggled 自己走 _pt_apply，
+        保证「拖动滑块」与「点主题按钮」两条路径**必然一致**。
+        """
+        try:
+            vals = dict(getattr(PT, "THEMES", {}).get(name) or {})
+            if not vals:
+                return
+            for k, sl in getattr(self, "_pt_sliders", {}).items():
+                if k in vals:
+                    sl.setValue(int(round(float(vals[k]) * 100)))
+            for k, cb in getattr(self, "_pt_toggles", {}).items():
+                if k in vals:
+                    cb.setChecked(float(vals[k]) >= 0.5)
+        except Exception:
+            logging.exception("应用形象主题失败")
+
+    def _pt_sync_pro_gating(self, *_a):
+        """v0.31.33 专业模式开着 → 陪伴模式区滑块（飞机/尾气/高度）置灰。
+
+        置灰只是**界面层**的提示；真正的硬闸在 pet_behavior.pick 的白名单、
+        pasm_pet._hobby 的 fly 守卫与 pet_avatar.set_fly 的双保险 ——
+        就算用户绕过界面改 config.json，专业模式下也飞不起来。
+        """
+        try:
+            pro = self._pt_toggles.get("pet_pro_mode")
+            on = bool(pro.isChecked()) if pro is not None else True
+            for k in getattr(PT, "COMPANION_ONLY_KEYS", ()):
+                w = self._pt_sliders.get(k)
+                if w is not None:
+                    w.setEnabled(not on)
+        except Exception:
+            logging.exception("专业模式滑块置灰失败")
 
     def _pt_reset_look(self):
         """「恢复默认外观」：滑块 / 勾选框回出厂值，并立即生效。

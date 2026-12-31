@@ -232,7 +232,14 @@ class PetAvatar(QWidget):
 
     # ---------- v0.30.9 飞天：飞机形态 + 尾气 ----------
     def set_fly(self, on: bool):
-        """进入 / 退出**飞机形态**（渐进形变，由 _tick 推进，约 0.9s 完成）。"""
+        """进入 / 退出**飞机形态**（渐进形变，由 _tick 推进，约 0.9s 完成）。
+
+        v0.31.33 专业模式双保险：开着专业模式时**拒绝进入**飞机形态
+        （行为层白名单 + pasm_pet 守卫之外的最后一道闸），并确保已处于
+        飞行态时立即退出 —— 保证专业模式下用户永远看不到"变飞机"。
+        """
+        if PT.pro_mode() and on:
+            on = False
         self._fly_target = 1.0 if on else 0.0
         self.update()
 

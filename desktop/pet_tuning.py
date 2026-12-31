@@ -30,33 +30,57 @@ import logging
 import os
 
 #: 可调项：键 → (默认值, 最小, 最大, 短名, 说明)
-#: 默认值 = 「三项都略增强」那一档（小志 2026-09-16 选定）。
 #: 短名给设置面板当标签用 —— 别在 UI 里另写一份中文名（会漂移）。
+#: **顺序 = 设置面板「助理形象」页的呈现顺序**（v0.31.33 商业化设定 v2，
+#: 见 docs/CHARACTER_PRO_SPEC.md）：专业模式 → 动作幅度 → 形象 DIY → 陪伴模式区。
 KNOBS = {
-    "pet_fly_scale": (1.25, 0.60, 1.30, "飞机大小",
-                      "1.00 = 原始机体，1.25 = 大一圈（上限 1.30 刚好填满控件）"),
-    "pet_trail": (1.00, 0.00, 2.00, "尾气浓淡",
-                  "1.00 = 默认档：70 颗粒子 / 1.5 秒寿命，拖到 0 就不喷了"),
-    "pet_fly_height": (0.03, 0.01, 0.15, "飞天高度",
-                       "巡航高度占屏幕高度的比例，0.03 = 贴着屏幕上沿飞"),
+    # —— v0.31.33 专业模式（默认开）与动作幅度 ——
+    "pet_pro_mode": (1.00, 0.00, 1.00, "专业模式",
+                     "默认开：自主动作收敛为思考 / 致意等安静动作，绝不飞天或变身。\n"
+                     "关掉 = 陪伴模式（实验性）：恢复全部个性化动作与环屏飞行"),
+    "pet_action_scale": (0.70, 0.30, 1.00, "动作幅度",
+                         "自主动作的时长与出现频率总控：100% = 与旧版一致；\n"
+                         "70% = 更少、更短、更安静（专业模式默认档）"),
     # —— v0.30.11 #12 形象 DIY：配色三旋钮 + 头饰开关 ——
     # 配色是**对现有皮肤调色板做 HSL 变换**（不是换皮肤）：
-    # 默认 0 / 1.0 / 1.0 是单位变换 → 出厂观感一模一样（零回归）。
+    # 「经典全息」主题 = 单位变换 → 出厂观感一模一样（零回归）。
     "pet_hue":    (0.00, 0.00, 1.00, "色相",
-                   "0% = 原色；拖动给整个小人换一个色系（0~100% 绕色环一圈）"),
+                   "0% = 原色；拖动给整个助理换一个色系（0~100% 绕色环一圈）"),
     "pet_sat":    (1.00, 0.00, 1.80, "饱和度",
                    "100% = 原色；0% = 灰阶，越高越鲜艳"),
     "pet_bright": (1.00, 0.60, 1.40, "明度",
                    "100% = 原色；越高越亮、越低越暗"),
-    "pet_acc_ears":    (1.00, 0.00, 1.00, "头饰（耳/角）",
-                        "关掉就不画头上的耳/角（2D 猫耳 / 3D 双角）"),
+    "pet_acc_ears":    (0.00, 0.00, 1.00, "头饰（耳/角）",
+                        "v0.31.33 起默认**关**（专业形象）；勾上恢复耳/角装饰"),
     "pet_acc_antenna": (1.00, 0.00, 1.00, "全息天线",
-                        "头顶的天线杆 + 能量球（2D / 3D 都生效）"),
+                        "头顶的天线杆 + 能量球（2D / 3D 都生效）；科技感元素，默认开"),
+    # —— v0.31.33 陪伴模式区：专业模式开着时**不会触发**，滑块置灰 ——
+    "pet_fly_scale": (1.25, 0.60, 1.30, "飞机大小",
+                      "（仅陪伴模式生效）1.00 = 原始机体，1.25 = 大一圈"),
+    "pet_trail": (1.00, 0.00, 2.00, "尾气浓淡",
+                  "（仅陪伴模式生效）1.00 = 默认档：70 颗粒子 / 1.5 秒寿命，拖到 0 就不喷了"),
+    "pet_fly_height": (0.03, 0.01, 0.15, "飞天高度",
+                       "（仅陪伴模式生效）巡航高度占屏幕高度的比例，0.03 = 贴着屏幕上沿飞"),
 }
 
 #: 0/1 开关型项 —— 设置面板渲染成**勾选框**（不是滑块），值仍是 0.0 / 1.0。
 #: 放在这里当唯一来源：UI 只认这个集合，不许在界面里另写一份键名。
-TOGGLES = frozenset({"pet_acc_ears", "pet_acc_antenna"})
+TOGGLES = frozenset({"pet_acc_ears", "pet_acc_antenna", "pet_pro_mode"})
+
+#: v0.31.33 形象主题（一键切换，映射到配色/头饰旋钮）——
+#: 「经典全息」= 单位变换（出厂观感）；「专业蓝 / 暗夜」= 低饱和商务系。
+#: 设置面板逐个回填控件，控件信号自动实时生效（与「恢复默认外观」同一套路）。
+THEMES = {
+    "专业蓝": {"pet_hue": 0.58, "pet_sat": 0.55, "pet_bright": 0.92,
+              "pet_acc_ears": 0.0, "pet_acc_antenna": 1.0},
+    "暗夜":   {"pet_hue": 0.62, "pet_sat": 0.35, "pet_bright": 0.72,
+              "pet_acc_ears": 0.0, "pet_acc_antenna": 1.0},
+    "经典全息": {"pet_hue": 0.00, "pet_sat": 1.00, "pet_bright": 1.00,
+               "pet_acc_ears": 0.0, "pet_acc_antenna": 1.0},
+}
+
+#: 专业模式下**不会触发**的陪伴模式旋钮（设置面板据此置灰滑块）。
+COMPANION_ONLY_KEYS = ("pet_fly_scale", "pet_trail", "pet_fly_height")
 
 #: 尾气基准（v0.30.9 按小志「更浓更明显」上调）。旧值：44 颗 / 1.05s / 概率 0.75。
 TRAIL_BASE_CAP = 70
@@ -153,6 +177,21 @@ def v(key: str) -> float:
 
 
 # ---- 语义化读取（业务侧只认这些，别在别处手算）----
+
+def pro_mode() -> bool:
+    """专业模式（v0.31.33，默认开）。
+
+    开：自主动作只从安静向白名单里选（见 pet_behavior.PRO_HOBBY），
+        绝不飞天 / 变身；陪伴模式旋钮不触发。
+    关：陪伴模式 —— 恢复全部个性化动作与环屏飞行（实验性）。
+    """
+    return v("pet_pro_mode") >= 0.5
+
+
+def action_scale() -> float:
+    """动作幅度（自主动作的时长与频率总控；1.0 = 与旧版一致）。"""
+    return v("pet_action_scale")
+
 
 def fly_scale() -> float:
     """飞机形态的额外缩放系数（1.0 = 原始机体）。"""
@@ -337,8 +376,22 @@ def _selftest() -> int:
           and not acc_on("pet_acc_antenna"))
     check("未知键 acc_on 默认 True（不藏东西）", acc_on("pet_acc_zzz"))
     reset()
-    check("默认头饰都开着", acc_on("pet_acc_ears") and acc_on("pet_acc_antenna"))
+    # v0.31.33：默认头饰 —— 耳/角关（专业形象）、全息天线开（科技感）
+    check("默认头饰：耳/角关（专业形象）", not acc_on("pet_acc_ears"))
+    check("默认头饰：全息天线开（科技感）", acc_on("pet_acc_antenna"))
     check("TOGGLES 都在 KNOBS 里", set(TOGGLES) <= set(KNOBS), sorted(TOGGLES))
+    # v0.31.33：专业模式与动作幅度
+    check("专业模式默认开", pro_mode())
+    check("动作幅度默认 0.70", abs(action_scale() - 0.70) < 1e-9, action_scale())
+    load_from_cfg({"pet_pro_mode": 0.0})
+    check("专业模式可关（陪伴模式）", not pro_mode())
+    check("动作幅度下限被钳（0.1 → 0.30）",
+          load_from_cfg({"pet_action_scale": 0.1})["pet_action_scale"] == 0.30)
+    check("主题表键都在 KNOBS 里",
+          all(set(t) <= set(KNOBS) for t in THEMES.values()), sorted(THEMES))
+    check("陪伴模式旋钮都在 KNOBS 里",
+          set(COMPANION_ONLY_KEYS) <= set(KNOBS), sorted(COMPANION_ONLY_KEYS))
+    reset()
 
     print("-" * 46)
     if fails:

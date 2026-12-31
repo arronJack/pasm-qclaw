@@ -738,18 +738,26 @@ class PetShell(QWidget):
         # 出现频率（v0.30.3）：让小人更"活"、更常被看见——
         # 间隔大幅缩短（高能量 10~24s / 低能量 16~40s），触发概率提高
         # （高能量 90% / 低能量 62%），但仍保留"偶尔不做"的随机感。
+        # v0.31.33 动作幅度：幅度越小 → 间隔越长（越少动）；1.0 = 旧版一致。
+        _asc = max(0.30, PT.action_scale())
         gap = random.uniform(10, 24) if energy >= 0.55 else random.uniform(16, 40)
+        gap /= _asc
         self._hobby_at = now + gap
         if random.random() > (0.9 if energy >= 0.55 else 0.62):
             return                        # 留"偶尔"的随机感
-        # 无聊判定：很久没人理会 → 允许"飞天转圈"这类自娱自乐动作上场
+        # 无聊判定：很久没人理会 → 陪伴模式下允许"飞天转圈"这类自娱自乐动作上场
+        # （v0.31.33 专业模式下白名单已把它们挡掉，这里拿到的只可能是安静向动作）
         _idle = time.time() - float(getattr(self, "_last_act", time.time()))
         res = self.behavior.pick(boring=_idle > 90.0)
         if not res:
             return
         act, expr, cap = res
-        self._hobby_until = now + random.uniform(4, 9)
+        # v0.31.33 动作幅度：幅度越小 → 单次动作越短（1.0 = 旧版一致）
+        self._hobby_until = now + random.uniform(4, 9) * _asc
         if act == "fly":
+            if PT.pro_mode():
+                # v0.31.33 专业模式双保险：白名单之外再挡一道，绝不飞天
+                return
             # v0.30.9：飞天不是"原地摆姿势"，而是**窗口级**绕屏一圈
             # （先变飞机 → 高空绕一圈带尾气 → 落地前变回人形）
             if self._fly_trip():
