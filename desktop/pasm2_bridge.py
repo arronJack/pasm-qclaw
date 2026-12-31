@@ -108,7 +108,8 @@ class Pasm2EngineAdapter:
         #: 最近一次感知步得到的情绪（v2 真值）；没跑过就是 None（诚实缺省）
         self._last_emotion: Optional[dict] = None
         #: 对话感知 + 自然表达层（v0.31.13；不可用时为 None，回复退回原路径）
-        self.voice = (Pasm2Voice(kit, persona=persona, name=name)
+        self.voice = (Pasm2Voice(kit, persona=persona, name=name,
+                                 disable_pattern_separation=True)
                       if _VOICE_OK and Pasm2Voice is not None else None)
 
     # ---- 对话感知 / 自然表达（桌面专用扩展，非 Engine 契约） ----
@@ -129,6 +130,20 @@ class Pasm2EngineAdapter:
     def cognition_brief(self, text: Optional[str] = None) -> str:
         """给 LLM 的 V2 认知简报（真值；无可报内容返回空串）。"""
         return self.voice.brief(text) if self.voice is not None else ""
+
+    def cognition_digest(self, max_items: int = 6) -> str:
+        """V2 **历史替身**：零 LLM 的紧凑记忆摘要，用来**替掉**旧原始对话轮次。
+
+        这是 PASM「不接 LLM、替历史省 token」初心的 V2 落点 —— 之前 V2 只把
+        `cognition_brief`（此刻状态）叠加进 system，历史照发 → 净增 token；
+        现在把旧历史压缩成这段小摘要，宿主 LLM 不再收 40 轮原始对话。
+        """
+        if self.voice is None:
+            return ""
+        try:
+            return self.voice.history_digest(max_items=max_items)
+        except Exception:                      # noqa: BLE001
+            return ""
 
     def compose_reply(self, text: str, notes: Optional[list] = None) -> str:
         """**无 LLM** 的自然回复（状态驱动，非关键词答句表）。"""

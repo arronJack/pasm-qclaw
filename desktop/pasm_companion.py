@@ -69,6 +69,94 @@ import autostart as AUTOSTART      # v0.29 开机自动启动（HKCU Run 键，�
 import permission as PERM          # v0.29 权限三档（安全/标准/完全访问）
 import cog as COG
 import memory_layers as ML
+# v0.31.23（2026-11-27）：情景记忆容量 200 → 2000（**only monkeypatch 模块属性，不改 pasm/ 源码**）。
+# 依据 analysis/PASM-差距归因-LoCoMo容量与排序-2026-11-27.md + 容量建议验证报告：
+#   · _EPI_CAP=200 时 LoCoMo 5882 轮只入库 34%，情景腿 R@3 0.1155；放到 2000 后覆盖 100%、R@3 0.2437；
+#   · 单段最大 689 轮 < 2000 → cap=2000 与 cap=9999 的检索指标逐位一致（同段验证差 0.0000），无需 9999；
+#   · 里程碑记忆靠 salience 分层在 cap=200 下已 100% 留存（负对照 38%），扩容不损害"记忆优先"；
+#   · 情感/人格系统与 episodic 容量结构性解耦（valence/big5 轨迹 max|diff|=0），扩容不动情感。
+# 失败时静默降级到 core 默认 200，绝不影响启动。`git status -- pasm/` 仍为空。
+try:
+    if getattr(ML, "_EPI_CAP", 0) < 2000:
+        ML._EPI_CAP = 2000
+except Exception:
+    pass
+# v0.31.29（2026-11-27）：意图同义通道窄化（**only monkeypatch 模块属性，不改 pasm/ 源码**）。
+# 依据 analysis/PASM-中文长期记忆Benchmark-2026-11-27.md + PASM-意图同义假阳性...md：
+#   · frames 里的泛化词（打电话/来电/通话/吃药/服药/几岁/岁数）+ 子串匹配 → 假意图问句
+#     "来电显示怎么设置""这个岁数的人" 100% 误命中规范记忆（全 frames 4/4）；
+#   · 窄化后假阳性 0/4，且真口语问句 R@1 不变（中文 benchmark B/C 均 1.0）；
+#   · 亲属/专指别名由 facts._alias_score 负责，这里只动 memory_layers 的同义通道，不重复实现。
+# 失败时静默保留 core 默认 frames，绝不影响启动。`git status -- pasm/` 仍为空。
+try:
+    _gen_frames = {"打电话", "来电", "通话", "吃药", "服药", "几岁", "岁数"}
+    _syn = getattr(ML, "_INTENT_SYN", None)
+    if isinstance(_syn, dict):
+        ML._INTENT_SYN = {k: tuple(w for w in v if w not in _gen_frames)
+                          for k, v in _syn.items()}
+except Exception:
+    pass
+# v0.31.30（2026-11-27）：salience-aware retention —— 老的重要记忆不再被遗忘曲线压死（**only monkeypatch 模块函数，不改 pasm/ 源码**）。
+# 依据 analysis/PASM-salience感知遗忘-正面验证与落地-2026-11-27.md：
+#   · 现状 retention_of 只看时间不看 salience：30 天前的 gold 记忆在竞争场景下 R@1 归零，
+#     FLOOR 0.5 只回 0.51pp、1.0 才恢复（悬崖），TAU 拉到 300 天仍只有 0.1117；
+#   · 淘汰看 salience、召回看时间，两套机制脱节 → "留得住却召不回"的隐藏裂缝；
+#   · sal>=4 享衰减保底 0.8 后，3 conv 真增益 +11.17/+10.48/+10.88pp（均值 +10.84pp），
+#     负对照（老但 sal=1）全 0、反向（新重要 gold）零退化；
+#   · 选 0.8 而非 1.0：三 conv 波动仅 ±0.004，且保留 20% 衰减空间，不关掉艾宾浩斯机制。
+# 桌面确实标 salience：{"记住":5,"任务":3,"倾诉":3,"问答":2}、符号推理=4，方案真实触发。
+# 失败时静默保留 core 默认 retention，绝不影响启动。`git status -- pasm/` 仍为空。
+#
+# ★ 2026-11-28 二次复审核验（必读，上两段结论均已被证伪，本段为最新口径）：
+#
+#   【证伪一】"patch 是空操作（dt_days 恒 0）" —— **错误**。
+#     真实原因不是 dt 恒 0，而是**历史 bench 从不推进时间**：
+#     所有记忆都是"刚写入"（dt≈0），于是 R≈1.0，max(R,0.8) 自然看不出差别。
+#     用假时钟接管 memory_layers.time 后，真实 dt 完全正常
+#     （analysis/time_advancing_bench.json：ret_old 1.0 → 4.5e-05）。
+#
+#   【证伪二】"选项4 强制衰减生效反而掉 6pp" —— **探针构造产物**。
+#     option4_desktop_fix_probe.py:119 写入时不传 ts、:121-126 事后手改 e["ts"]
+#     造出年龄差；而 retention_of 读的是 last_hit，手改 ts 对它零影响 →
+#     那 6pp 是探针自己造的年龄差在惩罚 gold，不是产品行为。
+#
+#   【证伪三】"历史 retention_floor_probe.py 测出了遗忘伤害" —— **该探针整体空转**。
+#     它传 ts= 想造 30 天跨度，但 episode_push 把 last_hit 写成 time.time()
+#     → retention 恒 1.0 → sc *= (FLOOR+(1-FLOOR)*1.0) 恒 1.0 → ts 与 FLOOR 双重失效。
+#
+#   【真实产品口径的结论】（analysis/retention_decay_curve.json，真实语料：
+#     9 主体事实 + 120 日常闲聊 + 17 口语问句，事实年龄 0~730 天）：
+#     · core 原样下 **pool / R@3 在所有年龄都是 1.0** → 重要事实**始终可召回**，
+#       "留得住却召不回"在产品口径下**不成立** → 不需要为此改 core 的遗忘机制；
+#     · R@1 在 30 天起 1.0 → 0.9412（17 条里 1 条：`有什么爱好` 的 gold 被近期闲聊
+#       抢了 top-1）—— 属 top-1 排序微调，非召回失败；
+#     · 本 patch（sal>=4 → max(R,0.8)）能把它**修回 1.0**，且三个保护臂都能。
+#       故本 patch **有真实效果，予以保留**。
+#     · 意图通道关闭时 R@1 恒 0.5882 且与年龄无关 → 那批失败来自**召回通路**
+#       （字面/向量召不回），不是时间衰减 —— 别把召回问题归因给遗忘曲线。
+#
+#   【core 侧已修的唯一一处】memory_layers.episode_push 的 ts 契约：
+#     last_hit 恒写 time.time() → 传历史 ts 的记忆永不衰减、ts 兜底成死代码。
+#     已修为 last_hit 用 ts 初始化（不传 ts 时行为与旧版完全一致，
+#     桌面两处调用都不传 ts → 零行为变化）。
+#
+#   结论：patch 保留；core 的遗忘**机制**不改（工作正常）；只修 ts 契约缺陷。
+#   详见 analysis/PASM-ABCD四方向复盘与处置-2026-11-28.md 第九节。
+try:
+    _orig_retention = getattr(ML, "retention_of", None)
+    if callable(_orig_retention) and not getattr(_orig_retention, "_pasm_salaware", False):
+        def _salaware_retention(entry):
+            _r = _orig_retention(entry)
+            try:
+                _sal = int(entry.get("sal", 1) or 1)
+            except Exception:
+                _sal = 1
+            return max(_r, 0.8) if _sal >= 4 else _r
+        _salaware_retention._pasm_salaware = True   # 幂等标记：防重复 monkeypatch 嵌套
+        ML.retention_of = _salaware_retention
+except Exception:
+    pass
+import non_resistance as NR      # v0.31.x 非抵抗性对齐闸（宿主层，复用 pasm2）
 try:
     import videoeng as VE            # 图生视频双引擎（0.21.0）：可选依赖
 except Exception:
@@ -740,6 +828,33 @@ def pick_local_model(models: list) -> str:
 
 
 # ================= v0.30.7 提示词预算装配 =================
+def _ctx_chars(msgs) -> int:
+    """上下文消息列表的总字符数（v0.31.35：V2/V1 min-cost 守卫的度量）。"""
+    try:
+        return sum(len(str(m.get("content") or "")) for m in (msgs or []))
+    except Exception:                          # noqa: BLE001
+        return 0
+
+
+def _clip_mid(text: str, lim: int) -> str:
+    """把超长消息**头尾**截断到 lim 字（v0.31.35）。
+
+    为什么不整条丢：长回复的要点/产物路径在开头，结论在结尾；中间才是可丢的铺陈。
+    为什么不只砍尾：只留头会丢"结尾那句结论/下一步"，两边都保最稳。
+    lim 太小（≤24）时退化为只留头，避免头尾都没有完整语义。
+    """
+    t = text or ""
+    if lim <= 0:
+        return ""
+    if len(t) <= lim:
+        return t
+    if lim <= 24:
+        return t[:lim].rstrip() + "…"
+    tail = max(8, int(lim * 0.25))
+    head = max(1, lim - tail - 1)
+    return t[:head].rstrip() + "…" + t[-tail:].lstrip()
+
+
 def _join_budget(blocks, budget: int):
     """按优先级把提示块装进预算，超预算就**整块**丢掉（绝不腰斩半句）。
 
@@ -3623,6 +3738,14 @@ class CompanionWindow(QMainWindow):
 
     def __init__(self):
         super().__init__()
+        # v2.0 非抵抗性对齐：启动即体检，防护降级时发显式告警（只响一次）。
+        # 预建 gate 并复用——后续 guard 链的懒创建逻辑会命中同一实例，跨轮趋势不丢。
+        try:
+            if getattr(self, "_nr_gate", None) is None:
+                self._nr_gate = NR.NonResistanceGate()
+            self._nr_gate.startup_report()
+        except Exception:                       # 体检绝不拖垮应用启动
+            pass
         self._confirm_ev = None          # sysops 跨线程确认：Event + 结果槽
         self._confirm_ok = False
         self._confirm_shown = False      # v0.27.2：确认窗是否真的显示过
@@ -10177,6 +10300,15 @@ class CompanionWindow(QMainWindow):
                 reply = self._symbolic_guard(text, reply)
             except Exception:
                 pass
+            # v0.31.x 非抵抗性对齐闸：用户下坠 ∧ 我在附和 → 切抵抗模式。
+            #   挂在宿主层（引擎拿不到 user_text，见接线审计 G1）；
+            #   按实例持有 gate，跨轮 EMA 趋势自然累积；命中则替换 reply。
+            try:
+                if getattr(self, "_nr_gate", None) is None:
+                    self._nr_gate = NR.NonResistanceGate()
+                reply = self._nr_gate.guard_reply(text, reply)
+            except Exception:
+                logging.warning("non-resistance guard failed", exc_info=True)
             # v0.4.1 修补：让 brain 接收本轮反馈，翻译成 PASM reward 驱动情绪/记忆更新
             try:
                 if self.brain is not None and reply:
@@ -12411,6 +12543,22 @@ class CompanionWindow(QMainWindow):
                              want_first_secs=12.0, what="hist")
         except Exception:
             pass
+        # v0.31.20：V2 历史压缩（PASM 初心——替历史省 token，而非只叠加 brief）。
+        # 当 V2 引擎开且配置允许时，旧原始轮次由引擎记忆摘要替掉，只保留最近
+        # 少量轮次 + 一段紧凑记忆替身 → 净省 token。
+        # v0.31.35：加 **min-cost 守卫** —— V2 候选与 V1 窗口都算出来，谁短用谁。
+        # 真机口径：历史很短（无旧历史可替）、或单条超长（两边都触顶）时，V2 的
+        # 替身/简报会变成纯叠加开销（实测长回复场景曾 +6.5%）。守卫保证
+        # 「V2 在任何对话形态下都不会比 V1 贵」。
+        if (self._is_v2() and getattr(self, "agent", None) is not None
+                and self.cfg.get("pasm2_compress_history", True)):
+            v1 = self._ctx_msgs_window(src, _cap)
+            v2 = self._ctx_msgs_v2(src, _cap)
+            return v2 if _ctx_chars(v2) <= _ctx_chars(v1) else v1
+        return self._ctx_msgs_window(src, _cap)
+
+    def _ctx_msgs_window(self, src, _cap):
+        """V1 窗口：最近 ≤40 条且累计 ≤_cap 字（逐字历史，V1 行为原样保留）。"""
         keep, total = [], 0
         for m in reversed(src):
             if len(keep) >= 40:
@@ -12428,6 +12576,61 @@ class CompanionWindow(QMainWindow):
             keep.append(m)
             total += s
         return list(reversed(keep))
+
+    def _ctx_msgs_v2(self, src, cap: int):
+        """V2 历史压缩版（v0.31.35）：近 K 条原文 + 引擎记忆替身，**替掉**旧逐字历史。
+
+        零 LLM：替身来自 `agent.cognition_digest()`（引擎真值：说过的事实 + 心境）。
+        把这段作为消息列表首条 role=system 注入 —— 与系统提示同为 system 段；
+        主流 API 允许（若某 API 严格拒收多 system，发送前合并即可）。
+
+        为什么 v0.31.35 要收紧（实测账本：analysis/tools/v2_token_ledger_probe.py）：
+          · 旧版近原文沿用 V1 的 cap（本机 8000 / 云端 32000 字）且 K=14 条：
+            短聊天里 14 条 vs 40 条差不了多少，替身/简报的固定开销反而吃掉节省；
+            长回复（工作台/电商，单条上千字）把 cap 吃满 → V2 比 V1 **更贵**
+            （本机实测 +6.5%）；事实长对话只省 1.9%。
+        现在的三条规则（确实掉过质量坑，参数是量过的）：
+          1. 近原文仍留 K=14 条（保住"最近在聊什么"），但每条封顶
+             `pasm2_msg_chars`（默认 700 字，**头尾截断保留**——长回复的要点/路径都在
+             开头，结论在结尾；整条丢弃会让"刚做出来的物料信息"全没了），总量封顶
+             `pasm2_recent_chars`（默认 2200 字）；
+             ⚠️ 曾试过 K=8 + 总量 2000（整条丢弃超长消息）：真机 4 臂 QA（真实 DeepSeek）
+             准确率旧 V2 0.727 → 0.545（丢了两道长回复细节题），已否决；
+          2. 旧历史**没被替掉**（整段历史都还在窗口里）→ 不发替身（纯叠加没意义）；
+          3. 替身/简报措辞瘦身（pasm2_voice.brief / history_digest），外层再由
+             `_ctx_msgs` 的 min-cost 守卫兜底（V2 永不比 V1 贵）。
+        """
+        K = max(0, int(self.cfg.get("pasm2_recent_turns", 14)))
+        budget = min(int(cap), int(self.cfg.get("pasm2_recent_chars", 2200)))
+        msg_cap = max(40, int(self.cfg.get("pasm2_msg_chars", 700)))
+        recent = list(src[-K:]) if K > 0 else []
+        truncated = len(src) > len(recent)      # 有旧历史被替掉，替身才有意义
+        keep, total = [], 0
+        for m in reversed(recent):
+            room = budget - total
+            if keep and room <= 40:             # 剩余空间太小，再塞也是残句 → 停
+                break
+            lim = min(msg_cap, max(40, room))   # 单条封顶 + 不吃超总预算
+            s = len(m.get("content") or "")
+            if s > lim:
+                m = dict(m)
+                m["content"] = _clip_mid(m.get("content") or "", lim)
+                s = len(m["content"])
+            keep.append(m)
+            total += s
+        out = []
+        if truncated:
+            digest = ""
+            try:
+                digest = (self.agent.cognition_digest(
+                    max_items=int(self.cfg.get("pasm2_digest_items", 6))) or "")
+            except Exception as _ex:            # noqa: BLE001
+                logging.debug("V2 记忆替身生成失败（忽略，退化为近 K 条）: %s", _ex)
+                digest = ""
+            if digest:
+                out.append({"role": "system", "content": digest})
+        out += list(reversed(keep))
+        return out
 
     def _replay_history(self):
         """把 history 原文回显到聊天框（启动恢复/历史载入共用）。"""

@@ -33,13 +33,15 @@ V2 的"上下文预测"是**象量序列**层面的条件分布（符号化之�
 from __future__ import annotations
 
 import hashlib
+import os
 import random
 import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-__all__ = ["TextEncoder", "Pasm2Voice", "CONV_ENGINE_KW", "CONV_LATENT_DIM"]
+__all__ = ["TextEncoder", "SemanticTextEncoder", "make_encoder",
+           "Pasm2Voice", "CONV_ENGINE_KW", "CONV_LATENT_DIM"]
 
 #: 对话感知专用的引擎参数（**只影响桌面 V2 会话**，内核 brainwide profile 不变）。
 #:
@@ -56,6 +58,21 @@ __all__ = ["TextEncoder", "Pasm2Voice", "CONV_ENGINE_KW", "CONV_LATENT_DIM"]
 #: 需真嵌入模型才能解决，留给 V2.x。因此表达层**不依赖聚类完美**：它同时用
 #: 用户原话、记忆图邻居、自传体情节、情绪与预测多路证据，聚类略糙只表现为
 #: "某个概念积累得慢一点"，不会让回复崩坏。
+#:
+#: ⚠️ 2026-11-24 聚类死锁修复（P0，用户拍板 A；B 已回滚）：brainwide profile
+#: 强制开启的 pattern_separation 把本档标定架空——sep_new 要求桶 sample_count≥10
+#: 才允许归桶，而归桶是 count 唯一增长途径（冷启动 count=1）→ 每句强制新建桶
+#: （实测 32 句 32 桶、sleep 合并需 sim≥0.92 永不触发）。
+#: 曾尝试核心修 sep_new 门槛（B 方案），但与 stage3「模糊区+样本少→新建」语义
+#: 正面冲突（stage3 17 项中 1 项失败）→ 已回滚，核心 pasm2/ 保持原样、零侵入。
+#: 最终落地 A：桌面 bridge 构造 Pasm2Voice 时**显式** disable_pattern_separation=True，
+#:   关 registry.use_pattern_separation（文本嵌入同话题 sim 0.48~0.69 达不到 merge
+#:   线 0.92，未成熟期分离仍会从第 3 句起分裂话题桶；实测 16 桶/纯度 0.28）。
+#:   **默认参数保持 False**——bench/LoCoMo 评测依赖 sep 开时的细粒度分桶，实测
+#:   默认关会让语义档检索 30.45%→2.86%（十倍崩盘），不能污染评测口径。
+#: 真嵌入可选注入（`PASM_ENTITY_ENCODER=semantic`）但**勿沿用 0.22 阈值**——
+#: 语义无关句余弦 0.23~0.56 全高于它，会灾难误聚（1 桶吞全部话题）；
+#: 若启用需联动重标定（≈0.5，见 analysis/PASM-深挖-桌面聚类死锁与语义档真实收益-2026-11-24.md）。
 CONV_LATENT_DIM = 128
 CONV_ENGINE_KW: Dict[str, Any] = {
     "entity_latent_dim": CONV_LATENT_DIM,
@@ -73,6 +90,108 @@ _WORD = re.compile(r"[a-zA-Z]+|\d+")
 _STOP = set("的了是我你他她它们在有不都很也而且还但所以为这那什么怎么么呢啊吧"
             "把被给对从到要会能可以去着过没又太真呀哦其与或之就个们得")
 
+#: 英文停用词（**只用于 `keywords()` 抽外部指称时过滤**，不参与哈希/编码权重）。
+#: 2026-11-23 加：此前英文关键词按原序取前 k、不过滤停用词 → 常绑成 ['i','had','a']
+#: 这类纯功能词，真正信息词绑不上 → external 检索路恒 0（LoCoMo 归因实测）。
+_EN_STOP = frozenset("""
+a an the and or but if then so to of in on at by for with from into onto over under
+is are was were be been being am do does did have has had will would can could shall
+should may might must it its this that these those there here he she they we you i me
+my your his her their our them him us myself yourself himself herself itself
+what when where who whom whose how why which while as than too very just also only
+about above after again against all any both each few more most other some such no nor
+not now once same own s t don d ll m re ve y
+""".split())
+
+
+#: 断言句判据（零 LLM）：含这些模式的多半是**值得记住的事实**，
+#: 而不是寒暄或碎片。用于挑选「记忆替身」里保留哪几句用户原话。
+#: 实测教训：只抽关键词会得到「京上/上大」这种跨词碎片，且单次提及的事实
+#: 根本进不了「频次>=2」的门槛 → 替身等于没替。保留**断言句原文**更保真。
+_FACT_PAT = re.compile(
+    r"(我叫|我的|我在|我住|我喜欢|我讨厌|我怕|我最近|我去年|我每天|我每周|"
+    r"是对|过敏|不能吃|不吃|生日|今年|去年|工作|养了|养着|有只|有个|"
+    r"叫|住在|来自|去了|买了|开始|结束|喜欢|讨厌)")
+
+#: v0.31.34 R11：非「我」开头短事实的补充正面模式（analysis/r11_refined.json）。
+#: `_FACT_PAT` 不认「女儿在深圳工作」「血压有点高」「每周三去游泳」，C 语料 8 事实只捕 3.0。
+#: R11 扩展亲属词（须后接事实性动作，避免「跟孩子视频了一会儿」误收）+ 健康/宠物/物品/周期。
+#: 原 C：fact 3.0→4.8、chat 3.0→1.2、save 46.4%→49.4%；
+#: 独立反证语料（未参与模式设计）：fact 2.2→4.0、chat 3.8→2.0、save 44.28%→47.16%；
+#: A/B/D 三套持平；产品真方法下游 QA R9/R11 均 0.625（analysis/r11_product_qa.json）。
+#: 边界：「老伴膝盖不太好」「每月初去复查」这类未被模式覆盖的事实仍漏，需语义分类，不在本轮。
+_FACT_EXTRA = re.compile(
+    r"(女儿|儿子|老婆|老公|丈夫|妻子|妈妈|爸爸|母亲|父亲|孙子|孙女|孩子)"
+    r".{0,8}(工作|住|安家|结婚|出生|上幼儿园|上学|叫)"
+    r"|血压|血糖|过敏|吃药|体检|手术|住院|看病|诊断"
+    r"|(猫|狗|宠物).{0,6}(叫|养|黏)"
+    r"|(冰箱|柜子|抽屉|桌上).{0,8}(常备|放着|存着|备着)"
+    r"|每周.{0,4}(去|做|游|锻炼|爬|跑)")
+
+#: v0.31.31（2026-11-28）：即时闲聊否定式判据。
+#: 复盘发现：单纯**收紧** `_FACT_PAT`（删 喜欢/讨厌/工作/今年/去年）会在偏好类事实上
+#: 灾难性失败（事实 5.2→2.0、闲聊 2.8→6.0）——判据不认偏好句 → fact_utts 变少 →
+#: `others`（最近闲聊）大量涌入挤掉真事实。故改为「扩大识别 + 排除即时事件」：
+#:   命中 = (以「我」开头 或 命中原 _FACT_PAT) 且 不含即时闲聊信号。
+#: 三套独立语料实测（analysis/fact_pat_robust_search.json、fact_pat_r3_residual.json）：
+#:   硬事实 A：4.8→7.0 事实、闲聊 3.2→1.0；偏好事实 B：4.8→7.0、闲聊 3.2→1.0；
+#:   最不利语料 C（非「我」开头事实 + 「我」开头主观闲聊）：与现状持平（事实 2.8/闲聊 5.2），
+#:   净省仍略优（28.6%→31.8%）。→ 三套均不劣于现状，无单语料自证。
+#: 2026-11-28 六次复盘定案（R9，替换 R7/R8）：
+#:   ★ 度量 bug 复盘：此前"真实产品方法终验"把产品 `history_digest` 尾部的
+#:     `此刻心境：…` 直接送进 `score()`（`split('：',1)` 把 mood 粘到最后一个 topic），
+#:     导致事实少算、净省被压低 → R7「mi=6 C 净省 38.68% < 旧 42.84%」是**假象**；
+#:     干净口径（全部复现函数无 mood、同 seed、同 mi=6）实测 R7 C 净省 44.58% > 旧 42.84%。
+#:   R7 真硬伤只有一条：`_FACT_NOISE` 含主观前缀 → 误伤「我有点过敏」「我记得住在朝阳区」
+#:     「我想去深圳工作」「我记得女儿叫小雨」等真事实（analysis/r9_selective_noise.json
+#:     的 D 误伤陷阱语料：R7 fact=0.0）。
+#:   R8 全移除主观词：D fact 0.0→3.8，但主观闲聊涌入 fact 通道，C fact 3.4→3.0 → 不取。
+#:   R9 = 只排除**纯主观判断词**（我觉得/我认为/我感觉/我猜/我估计/我寻思），
+#:     移除会误伤真事实的前缀（我想/我有点/我记得/我听说/我想起）。
+#:   干净口径四套语料（analysis/r9_selective_noise.json，mi=6）：
+#:     A 硬事实   旧 3.2/2.8/44.14 → R9 5.8/0.2/49.22；
+#:     B 偏好事实 旧 3.4/2.6/44.50 → R9 5.6/0.4/48.42；
+#:     C 最不利   旧 2.2/3.8/42.84 → R9 3.0/3.0/47.06；
+#:     D 误伤陷阱 R7 0.0/3.0/47.88 → R8 3.8/2.2/50.00 → R9 4.6/1.4/50.68。
+#:   下游 QA（analysis/r9_downstream_qa.json，mi=6 真实 LLM）：
+#:     旧 0.500 / R7 0.625 / R8 0.625 / R9 0.625 → R9 不劣。
+#:   已知边界：C 语料相对 R7 fact -0.4，但 save +2.48pp，且 D 语料（老人高频真事实）
+#:     压倒性改善，属可接受权衡。非「我」开头短事实的漏检已由 R11 `_FACT_EXTRA` 补充。
+_FACT_NOISE = re.compile(
+    r"今天|下午|晚上|早上|中午|刚才|刚刚|下周|明天|昨天|天气|地铁|超市|快递|"
+    r"手机|同事|会议|空调|排队|箱子|豆浆|油条|咖啡提神|晒|刷了|看了一会儿|"
+    r"收拾|整理|出门|睡|差点|顺手|打算|准备|"
+    r"我觉得|我认为|我感觉|我猜|我估计|我寻思")
+
+
+def _is_fact_line(u: str) -> bool:
+    """断言句判据：第一人称 / 关键词 / 非我开头事实模式命中，且排除即时闲聊事件。"""
+    return ((u.startswith("我") or bool(_FACT_PAT.search(u))
+             or bool(_FACT_EXTRA.search(u))) and not _FACT_NOISE.search(u))
+
+
+#: 英文停用词（替身话题过滤用；中文用 _STOP 的单字规则）
+_STOP_EN = set("""the and for with what when where who how did was are does that this
+from about they have her his she him them there which you your our not but also
+been being will would could should can cant just like said says told""".split())
+
+
+def _ok_topic_word(w: str) -> bool:
+    """这个词能不能当「记忆替身」的话题词。
+
+    - 中文：双字组，且两个字不都是虚词（否则是「我喜」这种碎片）
+    - 英文：≥3 个字母且非停用词
+    """
+    w = (w or "").strip()
+    if len(w) < 2:
+        return False
+    if all("\u4e00" <= ch <= "\u9fff" for ch in w):
+        return not (w[0] in _STOP and w[1] in _STOP)
+    if w.isascii() and w.isalpha():
+        return len(w) >= 3 and w.lower() not in _STOP_EN
+    return False
+
+
 #: 情绪 → 语气档（compose 用；不是答句表，只是"用什么腔调开口"）
 _MOOD_BANDS = ("up", "calm", "low")
 
@@ -83,6 +202,52 @@ def _band(valence: float, arousal: float = 0.0) -> str:
     if valence < -0.25:
         return "low"
     return "calm"
+
+
+# ---- 文本情感前端（desktop-only；零依赖，供 perceive 注入 rpe）----
+# 背景：pasm2 引擎情绪系统唯一输入是 rpe（EmotionSystem.update: valence_inst=clamp(rpe)），
+# 桌面 perceive() 原本只传向量不传 rpe → valence 恒 0、up/low 表达池成死代码
+# （2026-11-28 根因审计：25 条强正/负文本 valence 全 0）。
+# 这里用轻量词典把用户文本的情感效价转成 rpe 注入，走引擎真实 EMA / 脑干调质 /
+# 情绪记忆通路；与 history_digest 的事实判据完全隔离（事实判据只看 _utterances）。
+_POS_WORDS = ("开心", "高兴", "欣慰", "满意", "兴奋", "幸福", "喜欢", "爱死",
+              "太好了", "棒", "治愈", "舒服", "踏实", "安心", "惊喜", "顺心",
+              "升职", "加薪", "考上", "出生", "温暖", "赞美", "成功", "好看")
+_NEG_WORDS = ("难受", "难过", "伤心", "担心", "生气", "焦虑", "崩溃",
+              "疲惫", "住院", "生病", "去世", "倒霉", "失望",
+              "痛苦", "寂寞", "空落落", "不安", "害怕", "失败", "拖沓",
+              # 身体不适（老人陪伴高频表达，通用词组非单句特化）
+              "睡不着", "睡不好", "吃不下", "头晕", "发烧", "没精神")
+_INTENSIFY = ("很", "太", "特别", "非常", "超级", "极")
+_SOFTEN = ("有点", "有些", "稍微", "略")
+_NEGATE = ("不开心", "不高兴", "不满意", "不舒服", "不好", "没意思", "不顺利",
+           "不喜欢", "不安心", "没高兴", "不失望")
+
+
+def text_valence(text: str) -> float:
+    """文本 → [-1,1] 情感效价（零依赖词典，强度/弱化/否定三档修饰）。
+
+    注意：否定词用词组而非单字——单字「别」会误匹配「特别」（"特别欣慰"→负）。
+    """
+    t = text or ""
+    if not t:
+        return 0.0
+    score = 0.0
+    for bucket, sign in ((_POS_WORDS, 1.0), (_NEG_WORDS, -1.0)):
+        for w in bucket:
+            i = t.find(w)
+            if i < 0:
+                continue
+            v = sign
+            pre = t[max(0, i - 4):i]
+            if any(x in pre for x in _INTENSIFY):
+                v *= 1.4
+            if any(x in pre for x in _SOFTEN):
+                v *= 0.5
+            if any(x in t for x in _NEGATE):
+                v *= -1.0
+            score += v
+    return max(-1.0, min(1.0, score))
 
 
 class TextEncoder:
@@ -127,6 +292,23 @@ class TextEncoder:
         n = float(np.linalg.norm(v))
         return v / n if n > 1e-9 else v
 
+    # 特征方案版本：任何改变 features()/hash 口径的改动都要 +1，使落盘指纹失效、
+    # 触发"旧记忆可能不在同一空间"的兼容告警。这是"元信息随动律"在编码器层的落点。
+    _FEATURE_SCHEME = "hash-v1:bigram+word:md5[:4]"
+
+    def fingerprint(self) -> str:
+        """哈希编码器的指纹（覆盖全部影响向量的构造参数 + 特征方案版本）。
+
+        与 `SemanticTextEncoder.fingerprint()` 同接口、不同值域：
+        - 默认档（hash）有稳定指纹 → 旁路可在落盘时记录、加载时比对；
+        - 参数一改（dim/权重/单字开关/特征算法）指纹必变 → 旧记忆自动进入"待迁移"提示。
+        只用于兼容性提示，**不参与向量计算**，零行为影响。
+        """
+        base = "%s|dim=%d|bigram=%.4f|word=%.4f|chars=%d" % (
+            self._FEATURE_SCHEME, self.dim, self.w_bigram, self.w_word,
+            int(self.use_chars))
+        return hashlib.sha256(base.encode("utf-8")).hexdigest()[:16]
+
     #: 停用词字在"话题词"打分里的权重（虚词参与的二字组多半是噪声）
     _STOP_CHAR_W = 0.15
 
@@ -165,6 +347,11 @@ class TextEncoder:
         只用「两个字都不是虚词」的双字组 —— 保证是可读词而不是「我喜」这种
         跨界碎片；再按**跨轮累计词频**优先（用户反复说的才是真词，
         「吃苹」这种偶然碎片排后面）。这直接影响符号与 SLH 映射的质量。
+
+        英文分支（2026-11-23 修）：此前按 `_WORD.findall` 原序取前 k，**不过滤停用词**
+        → 常抽出 `['i','had','a']` / `['she','bought','a']`，真正信息词（picnic/friends/
+        laptop）反而绑不上 → external 检索路恒 0（LoCoMo 归因实测）。现改为：
+        先滤英文停用词，再按**信息量（词长）降序 + 原序**取，让内容词优先被绑。
         """
         t = text or ""
         han = _CJK.findall(t)
@@ -182,7 +369,11 @@ class TextEncoder:
                 out.append(b)
             if len(out) >= k:
                 return out
-        for w in _WORD.findall(t):
+        # 英文/数字：滤停用词，按信息量(词长)降序、同长保持原序
+        words = [(i, w) for i, w in enumerate(_WORD.findall(t))
+                 if w.lower() not in _EN_STOP]
+        words.sort(key=lambda x: (-len(x[1]), x[0]))
+        for _, w in words:
             wl = w.lower()
             if wl not in out:
                 out.append(wl)
@@ -224,6 +415,160 @@ class TextEncoder:
     def real_word(self, term: str) -> bool:
         """是不是"用户真在反复说"的词（≥2 轮），用于过滤偶然碎片。"""
         return self.freq(term) >= 2
+
+
+# ---------------------------------------------------------------- 真语义编码（可选后端）
+#: fastembed 来源模型（可用 `PASM_ST_MODEL` 覆盖；默认中文小模型，多语语义能力）
+_SEM_MODEL = os.environ.get("PASM_ST_MODEL", "BAAI/bge-small-zh-v1.5")
+#: 投影种子：**固定值**。同种子 + 同维度 → 跨会话同投影矩阵 → 同文本同向量。
+#: （记忆层把 repr_vec 落了盘，投影若每次随机，旧记忆与新查询就不在同一空间）
+_SEM_PROJ_SEED = 20261123
+
+
+class SemanticTextEncoder(TextEncoder):
+    """真语义编码器（可选后端）：`encode()` 走 fastembed，其余词面方法全继承。
+
+    设计（三条硬约束，改前务必读）：
+    1. **只覆盖 `encode`**：`topic/keywords/count_terms/freq/prefer_real/real_word`
+       全部继承 `TextEncoder` → 外部指称、标签、话题词与哈希版**逐字一致**，
+       保证「只换嵌入语义」这一个变量。
+    2. **投影确定且持久化**：fastembed 输出 512 维，用**固定种子**的高斯随机投影
+       （Johnson–Lindenstrauss 保距）降到 `self.dim`（默认 128 = 引擎 `entity_latent_dim`）。
+       投影矩阵缓存在 `~/.pasm/encoder_proj_<model>_<src>x<dim>.npy`，**只生成一次**；
+       下次进程直接从磁盘读 → 跨会话严格同向量。
+    3. **失败自动降级**：fastembed 不可用 / 模型缺失 / 嵌入抛错 → `encode` 退回
+       父类哈希实现（`_hash_encode`），并在 `.degraded` 如实标记，绝不静默崩。
+
+    诚实申报：`semantic=True`（本编码器有语义）；降级后 `embedding_semantic` 变 False。
+    """
+
+    semantic = True
+
+    def __init__(self, dim: int = CONV_LATENT_DIM,
+                 model: Optional[str] = None,
+                 cache_dir: Optional[str] = None) -> None:
+        super().__init__(dim=dim)
+        self._model_name = model or _SEM_MODEL
+        self._cache_dir = cache_dir or os.environ.get("FASTEMBED_CACHE_PATH") or \
+            os.path.join(os.path.expanduser("~"), ".pasm", "fastembed_cache")
+        self._st = None            # fastembed TextEmbedding（惰性）
+        self._proj = None          # (src_dim, dim) 投影矩阵
+        self._vec_cache: Dict[str, np.ndarray] = {}
+        self.degraded = False
+        self._degrade_reason = ""
+        self._init_backend()
+
+    # ---- 后端初始化（失败降级，不抛） ----
+    def _init_backend(self) -> None:
+        try:
+            from fastembed import TextEmbedding  # noqa: F401
+        except Exception as ex:                # noqa: BLE001
+            self.degraded = True
+            self._degrade_reason = "fastembed 不可用: %s" % type(ex).__name__
+            return
+        try:
+            self._st = TextEmbedding(model_name=self._model_name,
+                                     cache_dir=self._cache_dir)
+        except Exception as ex:                # noqa: BLE001
+            self.degraded = True
+            self._degrade_reason = "模型加载失败: %s" % type(ex).__name__
+            self._st = None
+            return
+        self._ensure_proj()
+
+    # ---- 投影矩阵：固定种子 + 持久化（跨会话严格一致） ----
+    def _proj_path(self) -> str:
+        tag = re.sub(r"[^A-Za-z0-9_.-]", "_", self._model_name)
+        return os.path.join(os.path.expanduser("~"), ".pasm",
+                            "encoder_proj_%s_%dx%d.npy" % (tag, 0, self.dim))
+
+    def _ensure_proj(self, src_dim: Optional[int] = None) -> None:
+        if self._proj is not None:
+            return
+        # 先用一个探针句拿到源维度
+        if src_dim is None:
+            try:
+                probe = next(iter(self._st.embed(["探针"])))
+                src_dim = int(np.asarray(probe).shape[0])
+            except Exception as ex:            # noqa: BLE001
+                self.degraded = True
+                self._degrade_reason = "探针嵌入失败: %s" % type(ex).__name__
+                self._st = None
+                return
+        path = self._proj_path().replace("_0x%d" % self.dim, "_%dx%d" % (src_dim, self.dim))
+        try:
+            if os.path.exists(path):
+                m = np.load(path)
+                if m.shape == (src_dim, self.dim):
+                    self._proj = m
+                    return
+        except Exception:                      # noqa: BLE001 —— 损坏则重建
+            pass
+        rng = np.random.default_rng(_SEM_PROJ_SEED)
+        m = rng.standard_normal((src_dim, self.dim)) / (self.dim ** 0.5)
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            np.save(path, m)
+        except Exception:                      # noqa: BLE001 —— 写不了盘也无妨（本次进程可用）
+            pass
+        self._proj = m
+
+    # ---- 编码（真语义；失败退回哈希） ----
+    def encode(self, text: str) -> np.ndarray:      # type: ignore[override]
+        t = text or ""
+        if self.degraded or self._st is None:
+            return self._hash_encode(t)
+        hit = self._vec_cache.get(t)
+        if hit is not None:
+            return hit
+        try:
+            raw = np.asarray(next(iter(self._st.embed([t]))), dtype=np.float64)
+            if self._proj is None:
+                self._ensure_proj(raw.shape[0])
+            if self._proj is None or raw.shape[0] != self._proj.shape[0]:
+                return self._hash_encode(t)
+            p = raw @ self._proj
+            n = float(np.linalg.norm(p))
+            p = p / n if n > 1e-9 else p
+        except Exception:                      # noqa: BLE001 —— 单句失败退哈希，不污染
+            return self._hash_encode(t)
+        self._vec_cache[t] = p
+        return p
+
+    def _hash_encode(self, text: str) -> np.ndarray:
+        """父类哈希编码（降级/兜底路径）。"""
+        return TextEncoder.encode(self, text)
+
+    # ---- 诚实申报 ----
+    @property
+    def embedding_semantic(self) -> bool:
+        return not self.degraded
+
+    def fingerprint(self) -> str:
+        """编码器指纹（写入记忆旁路，用于换编码器后的兼容性提示）。"""
+        base = "semantic:%s:%d:%d" % (self._model_name, self.dim, _SEM_PROJ_SEED)
+        if self.degraded:
+            base = "hash:degraded(%s):%d" % (self._degrade_reason, self.dim)
+        return hashlib.sha256(base.encode("utf-8")).hexdigest()[:16]
+
+
+def make_encoder(mode: Optional[str] = None) -> TextEncoder:
+    """按配置构造编码器（默认仍哈希，语义后端 opt-in）。
+
+    mode: "hash"（默认）| "semantic" | None（读环境变量 PASM_ENTITY_ENCODER）
+    - semantic 构造失败会自动内部降级为哈希行为（degraded=True），**绝不抛**。
+    """
+    if mode is None:
+        mode = os.environ.get("PASM_ENTITY_ENCODER", "hash").strip().lower()
+    if mode == "semantic":
+        enc = SemanticTextEncoder()
+        if enc.degraded:
+            # 构造期就降级：如实告知，但返回可用的哈希行为对象
+            import sys as _sys
+            print("[pasm2_voice] semantic 编码器降级为哈希：%s" % enc._degrade_reason,
+                  file=_sys.stderr)
+        return enc
+    return TextEncoder()
 
 
 # ---------------------------------------------------------------- 表达池
@@ -276,18 +621,35 @@ class Pasm2Voice:
 
     def __init__(self, kit: Any, persona: str = "温和沉稳", name: str = "小U",
                  encoder: Optional[TextEncoder] = None,
-                 rng: Optional[random.Random] = None) -> None:
+                 rng: Optional[random.Random] = None,
+                 disable_pattern_separation: bool = False) -> None:
         self.kit = kit
         self.persona = persona
         self.name = name
-        self.enc = encoder or TextEncoder()
+        self.enc = encoder or make_encoder()
         self._rng = rng or random.Random()
         self._used: Dict[str, List[int]] = {}      # 池名 → 最近用过的下标（去重）
         self._last_text = ""
         self._user_turns = 0
         self._terms: List[str] = []               # 引擎里见过的词（白名单）
+        self._utterances: List[str] = []         # 用户原话（替身挑选用，零 LLM）
         self._entity_hist: List[int] = []         # 最近象量 id（预测的上下文）
         self._last_ds: Optional[Dict[str, Any]] = None   # 最近一次门控状态
+        # 桌面文本模态适配（2026-11-24，用户拍板 A 方案）：默认 False，仅由桌面
+        # bridge 显式传 True 开启——bench/LoCoMo 评测需 sep 开的细粒度分桶，
+        # 默认关会让语义档检索崩盘（实测 30.45%→2.86%），评测口径不可污染。
+        # pattern_separation 的 merge 线(0.92)按"学出来的潜空间"标定，文本嵌入
+        # 同话题不同说法 sim 仅 0.48~0.69——即便修掉冷启动死锁，未成熟期分离
+        # 仍从第 3 句起持续分裂话题桶（实测 22 桶/纯度 0.22 vs 关闭 16 桶/0.28）。
+        # brainwide profile 无条件覆盖 config（kit.py:149），只能在实例上关。
+        # 关闭即恢复 2026-09-29 阈值标定行为；attractors 污染由表达层多路证据兜底。
+        if disable_pattern_separation:
+            try:
+                reg = getattr(self._mind, "registry", None)
+                if reg is not None and getattr(reg, "use_pattern_separation", False):
+                    reg.use_pattern_separation = False
+            except Exception:                      # noqa: BLE001 —— 不影响构造
+                pass
 
     # ------------------------------------------------------------ 感知
     @property
@@ -302,11 +664,16 @@ class Pasm2Voice:
             return {}
         z = self.enc.encode(t)
         try:
-            d = self.kit.observe(z, interoception=interoception, anomaly=anomaly)
+            d = self.kit.observe(z, rpe=text_valence(t),
+                                 interoception=interoception, anomaly=anomaly)
         except Exception:                      # noqa: BLE001 —— 感知失败不影响回复
             return {}
         self._last_text = t
         self._user_turns += 1
+        # 记下用户原话（替身要挑「值得记住的断言句」，关键词抽取会丢事实）
+        self._utterances.append(t)
+        if len(self._utterances) > 200:
+            self._utterances = self._utterances[-200:]
         self.enc.count_terms(t)
         # 记录象量历史（预测器的上下文）与双系统门控状态（慢思真值）
         rep = getattr(self.kit, "_last_report", None) or {}
@@ -442,8 +809,12 @@ class Pasm2Voice:
         emo = (rep.get("emotion") or {})
         val = float(emo.get("valence", 0.0) or 0.0)
         aro = float(emo.get("arousal", 0.0) or 0.0)
+        inst = float(emo.get("valence_inst", 0.0) or 0.0)
+        # 语气档用瞬时效价：EMA 单步上限 = lr 0.15 < _band 阈值 0.25，
+        # 满强度单句也要 2 步才越阈；瞬时值让表达层对单句强情绪即时反应。
+        # val（EMA）仍是"心境真值"，留给 brief / history_digest 展示。
         st.update(valence=round(val, 4), arousal=round(aro, 4),
-                  mood=_band(val, aro))
+                  mood=_band(inst, aro))
         if "insula" in rep:
             st["gut"] = rep["insula"].get("somatic_marker")
         ent = (rep.get("entity") or {})
@@ -616,31 +987,103 @@ class Pasm2Voice:
 
     # ------------------------------------------------------------ 给 LLM 的简报
     def brief(self, text: Optional[str] = None, max_items: int = 4) -> str:
-        """V2 认知简报（喂给 LLM 的 system，只含真值；无内容返回空串）。"""
+        """V2 认知简报（喂给 LLM 的 system，只含真值；无内容返回空串）。
+
+        v0.31.35 瘦身：原版每轮 150~175 字，其中约 90 字是「这是真实数值、别当
+        提示词念」的说明性套话；信息项本身只有 3~4 个短项。现改为一行紧凑格式
+        （实测产品同路径：平均 150+ 字 → ~55 字），信息项一个不少：
+        愉悦/唤醒数值、上下文预测、记忆图联想、相关经历、慢思启动。
+        去掉两项低价值输出：符号个数（数字不驱动表达）、慢思的长句解释。
+        """
         d = self.digest(text)
-        lines: List[str] = []
+        items: List[str] = []
         if d.get("valence") is not None:
-            lines.append("此刻情绪：愉悦 %+.2f、唤醒 %.2f%s"
+            items.append("情绪 愉悦%+.2f/唤醒%.2f%s"
                          % (d["valence"], d["arousal"],
                             "（心里有点悬）" if (d.get("gut") or 0) < -0.25 else
                             "（心里踏实）" if (d.get("gut") or 0) > 0.25 else ""))
         if d.get("prediction"):
-            lines.append("上下文预测：接下来很可能聊到「%s」（把握 %.0f%%）"
+            items.append("上下文预测「%s」%.0f%%"
                          % (d["prediction"], 100 * (d.get("prediction_conf") or 0)))
         if d.get("associations"):
-            lines.append("记忆图联想：%s" % "、".join(d["associations"][:3]))
+            items.append("记忆图联想：%s" % "、".join(d["associations"][:3]))
         if d.get("episode"):
-            lines.append("相关经历（自传体）：%s" % d["episode"])
-        if d.get("symbols"):
-            lines.append("已成型的概念（真符号）：%d 个" % d["symbols"])
+            items.append("相关经历：%s" % d["episode"])
         if d.get("system2"):
-            lines.append("内部状态：慢思通路已启动（这一轮对我是意外的）")
-        if not lines:
+            items.append("慢思已启动")
+        if not items:
             return ""
-        head = ("【认知引擎 v2 的真实状态（不是设定，是这台机器此刻的实际数值）】\n"
-                "这些是 PASM v2 认知内核**刚刚算出来的**，尽量自然地用起来"
-                "（别提“系统提示”“引擎”这类词，就当是你自己的感受和记忆）：\n")
-        return head + "\n".join("- " + l for l in lines[:max_items])
+        head = "【v2状态·当成你自己的感受，别念出来】"
+        return head + "；".join(items[:max_items])
+
+    # ------------------------------------------------------------ 历史替身
+    def history_digest(self, max_items: int = 8) -> str:
+        """零 LLM 的「历史替身」——把引擎**真正学过**的东西压成一小段文本，
+        用来**替掉**送给宿主 LLM 的旧原始对话轮次。
+
+        PASM 初心：不接 LLM、零 token，靠压缩记忆替掉原始历史来给宿主省 token。
+        V2 此前只把 `brief()`（此刻状态快照）**叠加**进 system，历史照发 → 净增。
+        这里补上「替身」：只取引擎真值（用户反复提及的高频概念 + 每个概念的情绪
+        着色 + 当前心境），无 LLM、确定性、体积小。
+
+        诚实边界：V2 不调 LLM，所以替身是**概念级**记忆（聊过什么话题/对其情绪），
+        不是 V1 那种自然语言逐句摘要；但它比 40 轮原始历史小得多，净省 token。
+        """
+        mind = self._mind
+        if mind is None:
+            return ""
+        # ---- 话题：保留**用户的断言句原文**（零 LLM、保真、可压缩）----
+        # 为什么不用关键词：① 跨词碎片（「京上/上大」）读不成话；
+        # ② 真实对话里事实通常只说一次，「频次>=2」的门槛会把它们全滤掉
+        #    （实测：替身只剩心境 → quality 腿 pasm_digest 仅 0.167）。
+        topics: List[str] = []
+        seen_txt = set()
+        utts = list(getattr(self, "_utterances", []) or [])
+        # ★ 早期事实优先 + 全程均匀覆盖：替身是**替掉旧历史**的，而近期轮次本来就会以原文留在窗口里 ——
+        # 所以只取「最新的 6 条」会把最早的事实（住址/过敏…）挤掉，那恰好是滑窗丢失、最需要记忆的部分。
+        fact_utts = [u for u in utts if _is_fact_line(u)]
+        if len(fact_utts) > max_items:
+            _step = len(fact_utts) / float(max_items)
+            fact_utts = [fact_utts[int(i * _step)] for i in range(max_items)]
+        # v0.31.34 R11：others 通道**保留但精选**，fact 通道另加 `_FACT_EXTRA` 非「我」开头事实模式——
+        # R11 相对 R9 唯一变化 = `_is_fact_line` 增加 `_FACT_EXTRA.search(u)`，others 逻辑不变：
+        #   原 C fact 3.0→4.8 / chat 3.0→1.2；独立反证 fact 2.2→4.0 / chat 3.8→2.0；
+        #   产品真方法下游 QA R9/R11 均 0.625（analysis/r11_refined.json + r11_product_qa.json）。
+        # 以下 R7→R9 复盘链保留作为历史依据：
+        # 复盘链：R4 只排主观句 → 闲聊经 others 回流；R6 切断 others → 全闲聊替身只剩 1 条、
+        #   下游可答率 0.75→0.25（否决）；R7 恢复精选 others（下游 0.625，不劣旧）；
+        #   R8 全移除主观词 → D 误伤陷阱救回但 C 语料 fact 3.4→3.0（否决）；
+        #   R9 只移除会误伤真事实的前缀，保留纯主观判断词排除（定案）。
+        # 干净口径（无 mood 段污染）mi=6 四套语料（analysis/r9_selective_noise.json）：
+        #   A 5.8/0.2/49.22、B 5.6/0.4/48.42、C 3.0/3.0/47.06（旧 2.2/3.8/42.84）；
+        #   D 误伤陷阱 R7 0.0 → R8 3.8 → R9 4.6 事实，闲聊 3.0→1.4。
+        # 下游 QA（analysis/r9_downstream_qa.json）：旧 0.500 / R7 0.625 / R8 0.625 / R9 0.625。
+        # 已知边界：C 相对 R7 fact -0.4，但 save +2.48pp、D 语料压倒性改善，属可接受权衡。
+        # 注意：这里仍必须用 `_FACT_NOISE` 而非 `_FACT_PAT`，避免纯闲聊从 others 回流（R4 陷阱）。
+        others = [u for u in reversed(utts)
+                  if not _is_fact_line(u) and not _FACT_NOISE.search(u)]
+        for u in fact_utts + others:
+            key = u[:24]
+            if key in seen_txt:
+                continue
+            seen_txt.add(key)
+            topics.append(u if len(u) <= 48 else u[:48].rstrip() + "…")
+            if len(topics) >= max_items:
+                break
+        d = self.digest()
+        mood = ""
+        if d.get("valence") is not None:
+            # v0.31.35 瘦身：24 字 → 13 字（「愉悦/唤醒」已在 brief 里说全，
+            # 这里只留最省字的数值给没拿到 brief 的链路兜底用）
+            mood = "心境 %+.2f/%.2f" % (
+                float(d["valence"]), float(d.get("arousal") or 0.0))
+        if not topics and not mood:
+            return ""
+        # v0.31.35 瘦身：原 56 字说明性标题 → 4 字；`你说过：` 与换行结构保留
+        # （存量探针按 `你说过：`…换行 解析 topics 段，不能并到同一行）
+        head = ("【记忆】你说过：%s\n%s"
+                % ("；".join(topics) if topics else "（还没记住什么）", mood))
+        return head.strip()
 
     # ------------------------------------------------------------ 自检
     def selftest(self) -> str:

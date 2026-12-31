@@ -84,6 +84,7 @@ HIDDEN_IMPORTS = [
     'pasm_light',
     'pasm2_bridge',        # v2.0 桥（v0.31.12 起 pasm2 随包分发，设置项可启用）
     'pasm2_voice',         # v2.0 表达/感知层（v0.31.13 起；桥内 try 导入，必须显式声明）
+    'non_resistance',      # 非抵抗性对齐闸薄适配层（模块内延迟 import pasm2.safety）
     'agent_tools',
     'knowledge',
     'growth',
@@ -230,6 +231,13 @@ HIDDEN_IMPORTS = [
     'scenario',
     'bench',            # 0.31.19 能力基准（有快速指令入口）
     'conncheck',        # 0.31.19 外部链路体检（有快速指令入口）
+    # ★ v2.x 语义档编码器依赖（2026-11-25）：SemanticTextEncoder 在
+    #   pasm2_voice.py 里是**函数内延迟导入** fastembed，静态分析看不见 →
+    #   不声明会让 frozen 版语义档静默降级为 hash（不报错、能力没了）。
+    #   模型缓存走 ~/.pasm/fastembed_cache 用户目录（182M，不进包、按需下载），
+    #   这里只需让 Python 包能 import；缺模型时编码器自身优雅降级、不崩。
+    'fastembed',
+    'onnxruntime',
 ]
 
 #: 要一起打进包的**资源目录**：(源路径, 包内路径)
