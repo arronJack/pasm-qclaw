@@ -12,12 +12,12 @@
 >   QtWebEngine 的 Python 绑定，会**静默降级**成原生渲染）。
 >   驱动安装包与升级通道，其发行记录见 `pasm-qclaw/CHANGELOG.md`。
 
-## 0.31.32（未发布）· V2 上下文压缩 2.0 + 可选云同步（☁ 账号）+ 自动补同步
+## 0.31.32（2026-12-31）· V2 上下文压缩 2.0 + 可选云同步（☁ 账号）+ 自动补同步
 
-> 版本号未改：`APP_VERSION` 仍为 `0.31.31`，`latest.json` 未动（0.31.32 安装包尚未构建发布）。
+> 已发布：`APP_VERSION=0.31.32`，`latest.json` 指向 `v0.31.32`；安装包 `PASMStudio-Setup-0.31.32.exe`（201.8 MB）+ Gitee 分卷 4 件。
 > 本仓 `desktop/` 与主仓逐字节一致（镜像守卫静态段通过）。
-> **安装包构建步骤已写进 0.31.32 桌面目录：[`desktop/BUILD-0.31.32.md`](desktop/BUILD-0.31.32.md)**（8 步：升版 → PyInstaller → Inno 单文件/分卷 → 冒烟 → 闸门 → 三端上传 → 后改 `latest.json` → tag 推送；含回滚/排错/勾选清单）。
-> 体检：`python tools\release.py doctor`（只读检查 Python 3.12 / PyInstaller / PySide6-Addons / pillow / pasm2>=2.0.1 / Inno Setup 6）。
+> 构建：`E:\AI\pasm\code\.buildvenv_0322\Scripts\python.exe`（Python 3.13.14 + PyInstaller 6.22.3 + PySide6-Addons 6.11.2 + pasm2 2.0.1），按 [`desktop/BUILD-0.31.32.md`](desktop/BUILD-0.31.32.md) 执行；`python tools\release.py doctor` = DOCTOR_PASS。
+> 冒烟：`verify_v0322_frozen_deps --dist` 33 项全绿、`verify_v0322_no_fake_success` 62 项全绿、`frozen_startup_smoke` FROZEN_SMOKE_PASS（存活 30s / 崩溃特征 0 / 落盘 9 文件）。单文件 SHA-256 `8dcdd32107e788bbcf4486227a60a361994c66ac612615191f082da03b448da4`。
 
 - **V2 省 token**：近原文封顶（单条 700 字头尾截断、总量 2200 字）+ min-cost 守卫
   （V2 永不比 V1 贵）；brief/替身瘦身。实测 V2 比 V1 省 33.5% ~ 90.8%，真实问答 A/B 持平。

@@ -1,9 +1,8 @@
 # PASM Studio 0.31.32 · 安装包构建步骤（内置于 0.31.32 桌面目录）
 
-> **一句话**：0.31.32 的**代码已就绪**（V2 压缩 2.0、☁ 账号云同步、自动补同步、实时心境同源），
-> 但**安装包还没构建**，所以 `appinfo.py` 仍是 `0.31.31`、发行仓 `latest.json` 仍指 `0.31.31`
-> —— 不给线上更新通道指向空包。
-> 在 Windows 10/11 x64 上照下面 8 步做完，就能产出安装包、上传三端、切通道；出问题看 §五，要撤看 §四。
+> **状态（2026-12-31）**：0.31.32 **已构建并发布**——`PASMStudio-Setup-0.31.32.exe`（201.8 MB）+ Gitee 分卷 4 件，
+> `APP_VERSION=0.31.32`、`pasm-qclaw/latest.json` 已切到 `v0.31.32`（GitHub Release 因本机令牌 401 暂缺，其余两端口已传）。
+> 本文保留为**可复现的构建 / 发布手册**（下次发版改版本号照做）；出问题看 §五，要撤看 §四。
 
 ---
 
@@ -12,30 +11,32 @@
 | 项 | 要求 | 怎么确认 |
 |---|---|---|
 | 系统 | Windows 10/11 x64 | — |
-| Python | **3.12**（推荐 `C:\Python312\python.exe`） | `C:\Python312\python.exe --version` |
-| 构建依赖 | `PySide6-Addons`（**不能只装 Essentials**，否则拿不到 QtWebEngine 绑定、静默降级）、`pyinstaller`、`pillow`、`pasm2>=2.0.1` | 见下方一次性安装 |
+| Python | **3.12 / 3.13 均可**；本机用**官方构建 venv** `E:\AI\pasm\code\.buildvenv_0322\Scripts\python.exe`（Python 3.13.14） | `E:\AI\pasm\code\.buildvenv_0322\Scripts\python.exe --version` |
+| 构建依赖 | `PySide6-Addons`（**不能只装 Essentials**，否则拿不到 QtWebEngine 绑定、静默降级）、`pyinstaller`、`pillow`、`pasm2>=2.0.1`、**`httpx` + `httpcore`**（openai 冻结契约，PYZ 校验要求） | 见下方 + `python tools\release.py doctor` |
 | 打包器 | Inno Setup 6（`ISCC.exe`） | `"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /?` |
 | 磁盘 | ≥ 6 GB 可用（`dist_v*/`、`build_v*/` 各约 0.5–1 GB） | — |
 
-一次性安装（用 **3.12**，不要用 3.13 混装）：
+优先用**已就绪的官方构建 venv**（`.buildvenv_0322`）；新建 venv 时 3.12 / 3.13 均可，但依赖必须装齐：
 
 ```bat
-C:\Python312\python.exe -m pip install -U pip
-C:\Python312\python.exe -m pip install -r desktop\requirements.txt pyinstaller pillow "pasm2>=2.0.1"
-C:\Python312\python.exe -c "import PySide6, pasm2, PyInstaller; print(PySide6.__version__, pasm2.__version__, PyInstaller.__version__)"
-C:\Python312\python.exe -c "import PySide6.QtWebEngineWidgets; print('QtWebEngine OK')"
+E:\AI\pasm\code\.buildvenv_0322\Scripts\python.exe -m pip install -r desktop\requirements.txt pyinstaller pillow "pasm2>=2.0.1" httpx httpcore
+E:\AI\pasm\code\.buildvenv_0322\Scripts\python.exe -c "import PySide6, pasm2, PyInstaller, httpx, httpcore; print(PySide6.__version__, pasm2.__version__, PyInstaller.__version__)"
+E:\AI\pasm\code\.buildvenv_0322\Scripts\python.exe -c "import PySide6.QtWebEngineWidgets; print('QtWebEngine OK')"
 ```
 
 最后一行必须打印 `QtWebEngine OK`（报错 = 装的是 Essentials）。
 `pasm2` 也必须能导入：`PASMStudio.spec` 里的 `collect_all('pasm2')` 没装会直接抛错（不产出残缺包）。
 
-> 先跑一次体检：`python tools\release.py doctor`（在开发主仓）—— 它只读检查 PyInstaller / PySide6 / ISCC / pasm2，
-> 不安装、不联网、不改任何文件；缺哪项会直接打印 `[MISSING]` 与对应的安装命令。
+> 先跑一次体检：`python tools\release.py doctor`（在开发主仓）—— 依次探测「官方构建 venv」与当前解释器：
+> PyInstaller / PySide6(+QtWebEngine) / pillow / pasm2>=2.0.1 / httpx+httpcore / ISCC，只读不装；全齐 = `DOCTOR_PASS`。
 
-**本机实测（2026-12-31）**：本机 6 个 Python 解释器（3.12 / 3.10 / workbuddy 3.13 / workbuddy venv / uv 3.13 / Anaconda）
-**全部没有** PyInstaller 与 PySide6；只在 workbuddy 默认 venv 的 `Scripts\` 留了一个 `pyinstaller.exe` **残壳**
-（包已被卸掉，执行报 `ModuleNotFoundError: No module named 'PyInstaller'`，不能当已安装）。
-Inno Setup 6 已装。→ 本机**现在还不能打包**，需先按上一段装好依赖。
+**本机实测（2026-12-31）**：
+- **官方构建 venv** `E:\AI\pasm\code\.buildvenv_0322\Scripts\python.exe`（Python 3.13.14）已装 PyInstaller 6.22.3、
+  PySide6-Addons 6.11.2（QtWebEngine OK）、pillow 12.3.0、pasm2 2.0.1、openai 3.24.0 + httpx 0.28.1 + httpcore 1.0.9 → **可出包**（`DOCTOR_PASS`）。
+- **不要用** `workbuddy\binaries\python\envs\pasm-build` / `pasm-gui` 打正式包：它们有 PyInstaller + PySide6，但装的是 openai 3.14（走 `httpx2`）
+  且**没有 `httpx`/`httpcore`** → `verify_v0322_frozen_deps` 的 PYZ 契约 FAIL（实测踩过，已弃用并重打）。
+- 系统 `C:\Python312` 与默认 `python`（3.13.14）都没有 PyInstaller / PySide6；`workbuddy\envs\default\Scripts\pyinstaller.exe` 只是**残壳**（包已卸）。
+- Inno Setup 6 已装。**0.31.32 已在本机构建**：`dist_v0.31.32`（735 MB onedir）+ `installer\PASMStudio-Setup-0.31.32.exe`（201.8 MB）+ `-gitee` 分卷 4 件。
 
 ---
 
@@ -50,7 +51,7 @@ Inno Setup 6 已装。→ 本机**现在还不能打包**，需先按上一段�
 | 5 | **pasm2 门面**：`desktop/pasm2_voice.py` 转发到 `pasm2.voice`；`build_common.py` 构建期校验可导入 | `desktop/pasm2_voice.py` |
 | 6 | 构建清单登记 `cloud_memory` | `desktop/build_common.py` |
 
-完整文案在 `CHANGELOG.md` 的「0.31.32（未发布）」段；发布时去掉"（未发布）"并写日期。
+完整文案在 `CHANGELOG.md` 的「0.31.32（2026-12-31）」段。
 
 ---
 
@@ -76,10 +77,11 @@ findstr version ..\pasm-qclaw\latest.json   :: 均应仍为 0.31.31
 
 `PASMStudio.spec` 调 `build_common.sync_version_info()` 现读现写 `desktop/version_info.txt`，exe 属性自动跟。
 > 中间态会红（appinfo 已是 0.31.32、latest.json 还是 0.31.31）—— 这是预期的，步骤 7 后必须复原 `VERSION_GATE_PASS`。
+> **注意**：从 Git Bash 调 ISCC 时要加 `MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'`，否则 `/D...` 参数会被路径转换、报 `You may not specify more than one script filename`；用 cmd.exe 则无此问题。
 
 ### 步骤 2 · PyInstaller 打包（约 5–15 分钟）
 ```bat
-C:\Python312\python.exe -m PyInstaller --noconfirm ^
+E:\AI\pasm\code\.buildvenv_0322\Scripts\python.exe -m PyInstaller --noconfirm ^
   --distpath dist_v0.31.32 --workpath build_v0.31.32 PASMStudio.spec
 ```
 - **不要加 `--clean`**（本机删除守卫会拦）；用全新的 `dist_v0.31.32` / `build_v0.31.32` 即可。
@@ -118,8 +120,8 @@ copy installer\PASMStudio-Setup-0.31.32* ..\pasm-qclaw\installer\
 
 ### 步骤 5 · 回归与闸门
 ```bat
-C:\Python312\python.exe tools\run_tests.py
-C:\Python312\python.exe tools\check_versions.py --pypi
+python tools\run_tests.py
+python tools\check_versions.py --pypi
 ```
 - 步骤 7 之前版本项会红（预期中间态）；**其余项必须全绿**（pytest 35 项、分叉检查、`REPO_GATE_PASS`），有红先修。
 - `--pypi` 核对 8 个公开包本地版本 = PyPI 最新（`pasm2` 应为 2.0.1）。
@@ -187,8 +189,11 @@ git tag v0.31.32 & git push github v0.31.32 & git push gitcode v0.31.32 & git pu
 
 | 现象 | 原因 | 处理 |
 |---|---|---|
-| `ModuleNotFoundError: PySide6` / 打包后白窗 | 用了 3.13 或只装了 Essentials | 用 `C:\Python312\python.exe` 重装 `-r desktop\requirements.txt`；验证 `import PySide6.QtWebEngineWidgets` |
-| `pyinstaller` 报 `No module named PyInstaller` | 只有残壳入口点，包其实没装 | `C:\Python312\python.exe -m pip install pyinstaller` 后用 `python -m PyInstaller` 调用 |
+| `ModuleNotFoundError: PySide6` / 打包后白窗 | 解释器里没装 Addons（只有 Essentials 或裸环境） | 用 `.buildvenv_0322\Scripts\python.exe` 或重装 `-r desktop\requirements.txt`；验证 `import PySide6.QtWebEngineWidgets` |
+| `pyinstaller` 报 `No module named PyInstaller` | 只有残壳入口点（default venv），包其实没装 | 改用 `.buildvenv_0322\Scripts\python.exe -m PyInstaller`；清残壳见 §六 |
+| `verify_v0322_frozen_deps --dist` 报找不到 `PYZ-00.pyz` | PyInstaller 6 onedir 把 PYZ 打进 exe，dist 下无独立文件 | 校验脚本已回退读同源 `build_v*/PASMStudio/PYZ-00.pyz`；确认 build 目录与 dist 同版本 |
+| 用 pasm-build / pasm-gui 打包后 frozen 契约报 PYZ 缺 `httpx`/`httpcore` | 那两个 venv 的 openai 3.14 走 httpx2 且未装 httpx/httpcore | 改用 `.buildvenv_0322` 重打（本机已按此修复） |
+| ISCC 报 `You may not specify more than one script filename` | 在 Git Bash 里 `/D...` 被 MSYS 路径转换 | 加 `MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'`，或换 cmd.exe |
 | `collect_all('pasm2')` 报错 / 包内 V2 不可用 | 构建环境没装 `pasm2>=2.0.1` | `pip install "pasm2>=2.0.1"` 后重打 |
 | `--clean` 被拦 / 删目录报错 | 本机删除守卫 | 换全新的 `dist_v*` / `build_v*` 目录名，别用 `--clean` |
 | `collect_all('pasm')` 断言失败 | `pathex` 写死旧路径 | 改两份 `PASMStudio.spec` 的 `pathex` 为实际仓库根 |
@@ -203,15 +208,18 @@ git tag v0.31.32 & git push github v0.31.32 & git push gitcode v0.31.32 & git pu
 
 ## 六、发布前逐项打勾
 
-- [ ] 步骤 0 基线干净，提交号已记入 `release_body_v03132.md`
-- [ ] 步骤 1 四处版本号已改（appinfo ×2、check_versions ×2）
-- [ ] 步骤 2 `dist_v0.31.32\PASMStudio\PASMStudio.exe` 生成，无 `collect_all` 报错
-- [ ] 步骤 3 单文件 1 个 + `-gitee` 分卷 4 个，已复制到 `pasm-qclaw\installer\`
-- [ ] 步骤 4 冒烟 6 项全过
-- [ ] 步骤 5 `run_tests.py` 绿（版本项中间态除外）
-- [ ] 步骤 6 三端 Release 附件数正确（Gitee 4 / GitHub 1 / GitCode 1）
-- [ ] 步骤 7 `latest.json` 已改且 `check_versions.py --pypi` = `VERSION_GATE_PASS`
-- [ ] 步骤 8 两仓提交、tag、三端推送完成；线上 `latest.json` 版本 = 0.31.32
+- [x] 步骤 0 基线干净（2026-12-31 构建于主仓 `69f5fec` 之后工作区）
+- [x] 步骤 1 四处版本号已改（appinfo ×2、check_versions ×2）
+- [x] 步骤 2 `dist_v0.31.32\PASMStudio\PASMStudio.exe` 生成（4m33s，无 `collect_all` 报错）
+- [x] 步骤 3 单文件 1 个（201.8 MB）+ `-gitee` 分卷 4 个，已复制到 `pasm-qclaw\installer\`
+- [x] 步骤 4 冒烟：版本属性 0.31.32.0 / frozen deps 33 项全绿 / no_fake 62 项全绿 / `FROZEN_SMOKE_PASS`（存活 30s、崩溃特征 0、落盘 9 文件）
+- [x] 步骤 5 `run_tests.py` 绿
+- [ ] 步骤 6 三端 Release：Gitee 4 件 + GitCode 1 件已传；**GitHub 未传**（本机 PAT 401，待新令牌补传）
+- [x] 步骤 7 `latest.json` 已改且 `check_versions.py --pypi` = `VERSION_GATE_PASS`
+- [x] 步骤 8 两仓提交、tag、三端推送完成；线上 `latest.json` 版本 = 0.31.32
+
+> 清 `pyinstaller.exe` 残壳（workbuddy default venv，包已卸）：删 `C:\Users\xiaozhi\.workbuddy\binaries\python\envs\default\Scripts\` 下的
+> `pyinstaller.exe` 与 `pyi-*.exe` 6 个孤儿入口即可（不动其它 venv：`pasm-build` / `pasm-gui` / `.buildvenv_0322` 里的是真安装）。
 
 ---
 

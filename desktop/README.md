@@ -49,17 +49,17 @@
 
 ## 打包流程（Windows · 0.31.32）
 
-> **0.31.32 安装包还没构建**：`appinfo.py` 仍是 `0.31.31`、发行仓 `latest.json` 仍指 `0.31.31`。
+> **0.31.32 已发布（2026-12-31）**：`APP_VERSION=0.31.32`，`PASMStudio-Setup-0.31.32.exe`（201.8 MB）+ Gitee 分卷 4 件，`latest.json` 已切。
 > **完整 8 步（含三端上传差异、切通道顺序、回滚、排错、验收勾选）见 [`BUILD-0.31.32.md`](BUILD-0.31.32.md)。**
-> 先体检：`python tools\release.py doctor`（只读检查 Python 3.12 / PyInstaller / PySide6-Addons / pasm2 / ISCC，缺项打印 `[MISSING]` 与安装命令）。
+> 先体检：`python tools\release.py doctor`（探测官方构建 venv `E:\AI\pasm\code\.buildvenv_0322` 与当前解释器；缺项打印 `[MISSING]` 与安装命令，全齐 = `DOCTOR_PASS`）。
 
 ```bat
-:: 0) 构建环境（一次性）：Python 3.12 + PySide6-Addons + pyinstaller + pillow + pasm2>=2.0.1 + Inno Setup 6
-C:\Python312\python.exe -m pip install -r desktop\requirements.txt pyinstaller pillow "pasm2>=2.0.1"
-C:\Python312\python.exe -c "import PySide6.QtWebEngineWidgets; print('QtWebEngine OK')"
+:: 0) 构建环境：官方构建 venv E:\AI\pasm\code\.buildvenv_0322（Python 3.13.14 + PySide6-Addons 6.11.2 + PyInstaller 6.22.3 + pillow + pasm2 2.0.1 + httpx/httpcore + Inno Setup 6）
+::    新 venv 一次性安装：<py> -m pip install -r desktop\requirements.txt pyinstaller pillow "pasm2>=2.0.1" httpx httpcore
+E:\AI\pasm\code\.buildvenv_0322\Scripts\python.exe -c "import PySide6.QtWebEngineWidgets; print('QtWebEngine OK')"
 
 :: 1) PyInstaller（全新 dist_v/build_v 目录；不要 --clean；不要用 build_windows.bat）
-C:\Python312\python.exe -m PyInstaller --noconfirm ^
+E:\AI\pasm\code\.buildvenv_0322\Scripts\python.exe -m PyInstaller --noconfirm ^
   --distpath dist_v0.31.32 --workpath build_v0.31.32 PASMStudio.spec
 ::    -> dist_v0.31.32\PASMStudio\PASMStudio.exe（onedir，约 200MB）
 
@@ -78,8 +78,9 @@ C:\Python312\python.exe -m PyInstaller --noconfirm ^
   跨平台脚本默认值：`desktop/build_linux.sh` / `desktop/build_macos.sh` 的 `APP_VERSION="${APP_VERSION:-x.y.z}"`。
 - **不要** `--clean`（本机删除守卫会拦）；**不要** `desktop/build_windows.bat`（旧 CLI 写法，缺 `HIDDEN_IMPORTS`）。
 - 新增桌面模块必须登记 `desktop/build_common.py` 的 `HIDDEN_IMPORTS`（并同步 spec），否则 frozen 版会静默缺功能。
-- 本机现状（2026-12-31 实测）：所有解释器均无 PyInstaller / PySide6（`workbuddy` venv 的 `Scripts\pyinstaller.exe` 只是残壳），
-  Inno Setup 6 已装 → **装好依赖才能出包**。
+- 本机现状（2026-12-31 实测）：官方构建 venv `.buildvenv_0322`（Python 3.13.14）依赖齐全、`doctor` = DOCTOR_PASS；
+  `pasm-build` / `pasm-gui` 虽有 PyInstaller + PySide6，但缺 `httpx`/`httpcore`（openai 3.14 走 httpx2）→ **不要用来打正式包**；
+  系统 `C:\Python312` 与默认 python 无 PyInstaller / PySide6；`workbuddy` default venv 的 `Scripts\pyinstaller.exe` 只是残壳。
 
 > ⚠️ **升级通道的 `latest.json` 不在本仓**，而在**公开发行仓 `pasm-qclaw` 的根目录**
 > （`desktop/appinfo.py` 的 `APP_LATEST_URL` 指过去，客户端只读那一份）。

@@ -21,8 +21,8 @@
 | `pasm-mcp-server` | MCP 接入层：给任意 AI 客户端装长期记忆（`PASM2=1` 切 V2） | 公开 | 0.3.3 |
 | `pasm-domain-advisor` · `pasm-medical` · `pasm-customer-service` | 领域智能体：领域顾问引擎 / 医疗辅助 / 专业客服 | 公开 | 0.1.1 · 0.1.1 · 0.2.0 |
 | `PASM-Lite` | 教学版 + 认知引擎接口（不接 V2，保持纯净） | 公开 | — |
-| `PASM` | 核心引擎（七层仿生 / 世界模型，含 `pasm2/`；桌面源码 0.31.31） | 私有 | 0.7.2 |
-| **`pasm-qclaw`（本仓）** | **桌面应用发行通道（安装包 + `latest.json` 升级源）** | **公开** | **0.31.31（已发行）** |
+| `PASM` | 核心引擎（七层仿生 / 世界模型，含 `pasm2/`；桌面源码 0.31.32） | 私有 | 0.7.2 |
+| **`pasm-qclaw`（本仓）** | **桌面应用发行通道（安装包 + `latest.json` 升级源）** | **公开** | **0.31.32（已发行）** |
 
 本仓**现在包含 PASM Studio 桌面端的开源源码**（[`desktop/`](desktop/README.md) 目录，基于 PySide6 的 Windows 桌面应用 UI/外壳层），
 同时仍是安装包与更新清单 `latest.json` 的**发行通道**。
@@ -53,7 +53,15 @@
 **无需任何 API Key 也能用**：自动接入你本机已装的 Ollama（qwen/llama 等模型），
 本机就是你的服务器；填一个 DeepSeek Key 则更强（见下文「设置语言脑」）。
 
-## 最新：v0.31.31（2026-10-14）· 电商改版：AI 精修白底图 + 产品录入卡 + 详情页美化
+## 最新：v0.31.32（2026-12-31）· 更省 token 的上下文 + 可选云同步（☁ 账号）
+
+- **V2 上下文压缩 2.0**：近原文封顶（单条 700 字头尾截断、总 2200 字）+ min-cost 守卫（V2 永不比 V1 贵）；实测比旧版省 33.5% ~ 90.8% 上下文 token，真实问答 A/B 准确率持平。
+- **☁ 账号页（可选云同步，默认关、本地优先）**：设置里填平台地址 + API Key，可测试连接；开关不开不发任何请求。
+- **自动补同步**：开关开着但地址/Key 未配全时，发言先存本机 `cloud_pending.json`（最多 200 条），配全保存后后台按序补推，并把本地已有原话去重补推。
+- **实时心境同源**：开云同步时随发言同步推当前心境（valence/arousal），云端替身在 30 分钟内用心境真值；过期 / 未推则按记忆条目计算。
+- **诚实边界**：云同步默认关闭，只推送用户发言文本与心境快照，不含模型 Key；云端平台为单节点 SQLite（手工开通额度包，在线支付未接）。
+
+### v0.31.31（2026-10-14）· 电商改版：AI 精修白底图 + 产品录入卡 + 详情页美化
 
 - **白底主图只剩产品**：用图像编辑模型把实拍图里的手 / 桌面 / 水印去掉并换纯白底，实测手部像素占比 62.8% → 0.00%；AI 精修版与实拍合成版**双版本并存**（`_AI` 后缀）。
 - **产品录入卡**：聊天展示框上方直接传产品图 + 按类目填属性 + 点「生成整套物料」，一次出全套。
@@ -546,7 +554,7 @@ Gitee 侧为**分卷版**（`-gitee.exe` + `.bin` 切片）：**全部下到同�
 安装程序会自己找分卷，不需要手动合并。
 **macOS / Linux 本版未重出**（需 CI 跑 PyInstaller，本机不能交叉编译）。
 
-> 后续版本见上方 **v0.31.31**（最新）。
+> 后续版本见上方 **v0.31.32**（最新）。
 
 ---
 
@@ -961,10 +969,10 @@ PASM Studio 是 **双脑结构 + 认知执行皮层**：
 
 ## 下载与安装
 
-最新版见仓库 **Releases**（v0.31.31）：
+最新版见仓库 **Releases**（v0.31.32）：
 
-1. 下载安装包。**GitHub / GitCode** 上下载 `PASMStudio-Setup-0.31.31.exe`（单文件整包）；
-   **Gitee** 上是**分卷版** `PASMStudio-Setup-0.31.31-gitee.exe` + `.bin` 切片 ——
+1. 下载安装包。**GitHub / GitCode** 上下载 `PASMStudio-Setup-0.31.32.exe`（单文件整包）；
+   **Gitee** 上是**分卷版** `PASMStudio-Setup-0.31.32-gitee.exe` + `.bin` 切片 ——
    请把 `.exe` 与**全部 `.bin` 分卷下到同一个目录**，然后直接运行 exe 即可
    （安装程序会自己找同目录的分卷，**不需要手动合并**）。
 2. 双击安装 → 打开 PASM Studio → 点右上「设置」填 LLM Key（或留空用本地 Ollama）
@@ -1026,7 +1034,15 @@ PASM Studio 是 **双脑结构 + 认知执行皮层**：
 > **It never loses what you typed, and never claims to have done something it didn't** — Chat right out of the box: it thinks,
 **Works with zero API keys**: it auto-detects a local [Ollama](https://ollama.com) install (qwen/llama models) — your machine *is* the server. A DeepSeek key unlocks even better conversations (see *LLM setup* below).
 
-## Latest: v0.31.31 (2026-10-14) · E-commerce revamp: AI-retouched white-background images + product intake card + redesigned detail page
+## Latest: v0.31.32 (2026-12-31) · Token-saving context 2.0 + optional cloud sync (☁ account)
+
+- **V2 context compression 2.0**: recent-original caps (700 chars/message head+tail, 2200 chars total) + a min-cost guard (V2 is never more expensive than V1); measured 33.5%–90.8% fewer context tokens, with real A/B accuracy unchanged.
+- **☁ Account page (optional cloud sync, off by default, local-first)**: platform URL + API key, connection test; nothing is sent while the switch is off.
+- **Automatic catch-up sync**: when the switch is on but URL/key is incomplete, utterances are queued locally in `cloud_pending.json` (max 200) and pushed in order once configured, plus a deduped backfill of local history.
+- **Real-time mood pass-through**: mood (valence/arousal) is pushed along with observe and used by the cloud stand-in for 30 minutes; otherwise it falls back to memory-derived mood.
+- **Honest boundaries**: cloud sync is opt-in and sends only user utterances + mood snapshot, never model keys; the cloud platform is single-node SQLite (manual quota grant, online payment not wired).
+
+### v0.31.31 (2026-10-14) · E-commerce revamp: AI-retouched white-background images + product intake card + redesigned detail page
 
 - **White-background hero images with the product only**: an image-editing model removes hands / desk / watermarks and replaces the background with pure white (hand pixels 62.8% → 0.00%); both the AI-retouched and real-photo-composited versions are kept (`_AI` suffix).
 - **Product intake card**: upload a product photo above the chat box, fill category attributes, and click "generate the whole kit".
