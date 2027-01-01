@@ -19,11 +19,11 @@ PySide6 的 ``glDrawElements`` 对 ``void* indices`` 参数拒收 NULL、传 byt
 import math
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QImage, QMatrix4x4, QVector3D, QPainter
+from PySide6.QtGui import QImage, QMatrix4x4, QVector3D
 
 from . import glconst as G
 from . import m4
-from .mat import MAT_GLOW, MAT_VISOR, resolve
+from .mat import resolve
 
 # —— 光照（相机空间固定方向，让角色转起来明暗有变化）——
 KEY_DIR = (0.46, 0.78, 0.62)

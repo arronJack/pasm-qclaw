@@ -28,7 +28,6 @@ import hmac
 import json
 import os
 import time
-import urllib.error
 from typing import Callable, Optional
 
 import connector_http as CH
