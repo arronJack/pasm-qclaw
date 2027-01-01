@@ -9917,7 +9917,14 @@ class CompanionWindow(QMainWindow):
             self._finish_reveal()
         except Exception:
             logging.exception("finish_reveal on send failed")
-        text = self.input.toPlainText().strip()
+        try:
+            text = self.input.toPlainText().strip()
+        except Exception:
+            # ★ v0.31.33-hotfix（2027-01-01）：输入框读取异常（疑似控件已销毁/界面
+            #   状态损坏）此前会把整个 send 槽静默吞掉——气泡不出现、输入框不清空、
+            #   日志无痕，用户只能重启应用。这里强制留痕并温和返回。
+            logging.exception("send: 读取输入框失败（疑似控件已销毁），发送已中止")
+            return
         self._reply_dialect = ""          # v0.27.8+：每轮清空，_observe_speech 会重新判定
         if not text:
             # v0.29：允许"只带附件不写字" —— 已经选了图片/文件，就不该逼用户再打一句话
@@ -11704,6 +11711,29 @@ class CompanionWindow(QMainWindow):
         if t is None:
             return
         secs = int(time.time() - t["t0"])
+        # ── ★ v0.31.33-hotfix（2027-01-01）回合看门狗 ──
+        # chat 回合的超时预算最坏 ~6 分钟（llm_gateway TASK_PROFILES chat：
+        # timeout 90s × 重试 1 + 续写 2 段）；设置热切换（引擎/人设/接入）会让
+        # 在途回合挂住，busy 永久 True → 发送键永久「思考中…」，只能重启。
+        # 这里对 kind=chat 且超过 420s 的回合自动收口：与「⏹ 停止」同一通道
+        # （cancel + 出回合表 + _sync_turn_ui），线程结果按取消丢弃——
+        # _turn_done 的 `cur is turn` 判断保证迟到的完成不会二次清理。
+        # 只看管 chat：agent/dev 类任务合法耗时可达 10 分钟+，不在此列。
+        if t.get("kind") == "chat" and secs >= 420:
+            try:
+                if isinstance(t.get("cancel"), threading.Event):
+                    t["cancel"].set()
+                cur = self._turns.get(t.get("slot"))
+                if cur is t:
+                    del self._turns[t["slot"]]
+                self._sync_turn_ui()
+                self._append("系统",
+                             "⏱ 这条回复超过 7 分钟没有完成（可能被设置热切换"
+                             "弄挂了），已自动收口、界面已恢复——请重新发送。")
+                logging.warning("turn watchdog: chat 回合 %ds 未完成，自动收口", secs)
+            except Exception:
+                logging.exception("turn watchdog 执行失败")
+            return
         tip = "　⏹ 点右侧「停止」可中断" if secs > 8 else ""
         if t.get("thinking"):
             self.status.setText(f"💭 深度思考中… {secs}s（{self._status_base or '…'}）{tip}")
@@ -18854,6 +18884,24 @@ class CompanionWindow(QMainWindow):
     def _settings(self):
         dlg = SettingsDialog(self.cfg, list_ollama_models(), self)
         if dlg.exec():
+            # ★ v0.31.33-hotfix（2027-01-01）：带电切换保护。设置保存（引擎实验档/
+            #   人设/接入配置变更）会热替换 self.agent 与模型路由，在途回合因此
+            #   挂住或极慢，busy 永久 True → 发送键永久「思考中…」，只能重启
+            #   （真机复盘见 pasm.log 2027-01-01 23:27~23:34）。有回合在跑时
+            #   先按「⏹ 停止」同一通道取消，再做热切换。
+            if getattr(self, "_turns", None):
+                _n = len(self._turns)
+                for _t in self._turns.values():
+                    try:
+                        _t["cancel"].set()
+                    except Exception:
+                        pass
+                self._turns.clear()
+                self._sync_turn_ui()
+                self._append("系统",
+                             "设置已变更，为避免引擎热切换弄坏进行中的回复，"
+                             f"已取消 {_n} 条正在跑的回复——请重新发送。")
+                logging.info("设置保存：已取消 %d 条在途回合（带电切换保护）", _n)
             if self.cfg.get("api_key"):
                 self.local = {}
                 self._set_status(f"云端 · {self.cfg['model']}")
