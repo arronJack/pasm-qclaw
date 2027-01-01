@@ -17,7 +17,6 @@
 from __future__ import annotations
 
 import importlib.util
-import os
 
 #: 连接器定义：{名字: {"keys": [必填配置键], "deps": [import 名], "probe": 可选探测函数名}}
 CONNECTORS = {

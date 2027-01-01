@@ -11,7 +11,6 @@
 import html
 import io                       # v0.30.15 修：_wp_preview_artifact 曾用未导入的 `_io`
 import json
-import urllib.parse
 import logging
 import os
 import re
@@ -27,8 +26,7 @@ from qt_compat import (QApplication, QCheckBox, QColor, QComboBox, QCursor, QDia
                        QFileDialog, QFrame, QHBoxLayout, QIcon, QInputDialog, QLabel,
                        QLayout,
                        QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu,
-                       QPlainTextEdit,
-                       QPainter, QPixmap, QPushButton, QRect, QSize, QSizePolicy,
+                       QPainter, QPushButton, QRect, QSize, QSizePolicy,
                        QSlider, QSplitter,
                        QStackedWidget,
                        # v0.31.0：右栏降级渲染器（FitBrowser）要放进自适高的滚动容器；
@@ -59,7 +57,7 @@ import tts as tts_mod
 import audio as audio_mod
 import platform_ops as PLATFORM_OPS   # 跨平台：打开文件 / 在文件管理器中定位（v0.31.1）
 import asr as asr_mod
-from knowledge import learned_bullets, record as kb_record
+from knowledge import record as kb_record
 import knowledge
 import todo as todo_mod
 import agent_tools as AT
@@ -177,7 +175,6 @@ import validator as VAL           # v0.22 输出验证器
 import planner as PLN             # v0.22 任务规划器
 import workflow_engine as WORKFLOW   # v0.30.4 AI 自动化工作流引擎
 import ad_design as AD              # v0.30.4 广告设计工作版本（文案+主视觉）
-import capability as CAP            # v0.30.5 声明式能力注册表（对标白龙马）
 try:
     import mcp_bridge as MCPB        # v0.30.11 MCP 客户端桥（#11：接 pasm-mcp-server 认知工具）
 except Exception:                   # 模块缺失也不影响启动，桥自带失败缓存
@@ -189,7 +186,6 @@ except Exception:                   # 模块缺失不影响启动，设置页会
 import autopilot as AUTO            # v0.30.5 自主 Tick 心跳（巡检/续跑/状态）
 import context_assembly as ASM      # v0.30.5 上下文装配（统一注入）
 import executors as EXEC            # v0.30.5 工作流执行器（媒体/浏览器/知识）
-import msg_source as MSG            # v0.30.5 统一消息源（多端预留）
 import ui_tech as UT                # v0.30.6 科技感零件（动态波形/卡片）
 import pet_tuning as PT             # v0.30.9 小人观感调参（飞机/尾气/飞天高度）
 import effect_view as EV           # v0.31.0 右栏效果渲染器（真浏览器 QtWebEngine）
@@ -3182,7 +3178,6 @@ class ComfyWizard(QDialog):
                     "\n\n现在回聊天重发一次「火柴人战斗」等需求，就会出真视频了。")
 
     def _do_verify(self):
-        import os
         wf = str(self.cfg.get("comfy_workflow") or
                  VE._default_workflow_path())
         ok, probs = VE.verify_workflow(wf)

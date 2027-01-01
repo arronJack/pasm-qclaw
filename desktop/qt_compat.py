@@ -42,6 +42,36 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog,
                                QWidget, QGridLayout, QScrollArea,
                                QGraphicsDropShadowEffect)
 
+# 显式再导出清单：本模块是 Qt 命名层的唯一入口，这里的 import 都是
+# 给业务代码转发用的，pyflakes 看不到下游使用，靠 __all__ 声明为
+# 合法再导出（同时约束 `import *` 的行为，当前无人使用该形式）。
+__all__ = [
+    # 模块级 API
+    "QT_BACKEND", "ev_pos", "ev_global_pos", "ui_dispatch",
+    "screen_available_geometry",
+    # Qt 模块对象
+    "QtCore", "QtGui", "QtWidgets",
+    # QtCore
+    "QEvent", "QLockFile", "QPoint", "QPointF", "QRect", "QRectF",
+    "QSize", "Qt", "QTimer", "Signal", "QEasingCurve", "QMargins",
+    "QPropertyAnimation", "QUrl",
+    # QtGui
+    "QAction", "QBrush", "QColor", "QConicalGradient", "QCursor",
+    "QFont", "QIcon", "QLinearGradient", "QPainter", "QPainterPath",
+    "QPen", "QPixmap", "QRadialGradient", "QTextCursor", "QImage",
+    "QFontMetrics", "QGuiApplication",
+    # QtWidgets
+    "QApplication", "QCheckBox", "QComboBox", "QDialog", "QFileDialog",
+    "QFrame", "QGraphicsOpacityEffect", "QHBoxLayout", "QInputDialog",
+    "QLabel", "QLayout", "QLineEdit", "QListWidget", "QListWidgetItem",
+    "QMainWindow", "QMenu", "QMessageBox", "QPlainTextEdit",
+    "QPushButton", "QStackedWidget", "QTabBar", "QTabWidget", "QStyle",
+    "QStyledItemDelegate", "QSizePolicy", "QSlider", "QSplitter",
+    "QStyleOptionViewItem", "QSystemTrayIcon", "QTextBrowser",
+    "QTextEdit", "QToolButton", "QVBoxLayout", "QWidget", "QGridLayout",
+    "QScrollArea", "QGraphicsDropShadowEffect",
+]
+
 QT_BACKEND = "PySide6"
 
 

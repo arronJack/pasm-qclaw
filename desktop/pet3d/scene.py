@@ -5,8 +5,6 @@
 它吐出一张带 alpha 的 QImage。
 """
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QImage
 
 from . import anim as ANIM
 from . import renderer as REND

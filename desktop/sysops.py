@@ -749,7 +749,6 @@ _TAB_EXT = (".xlsx", ".xls", ".csv")
 
 def find_recent_tabular(max_n: int = 8) -> list:
     """在 桌面/下载/文档/最近 找最近修改的表格数据文件（.xlsx/.xls/.csv）。只读。"""
-    import glob as _glob
     roots = []
     for r in desktop_candidates():
         roots.append(r)

@@ -24,7 +24,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import sys
 
 __all__ = ["scan", "facts_block", "risk_hints", "selftest"]
 

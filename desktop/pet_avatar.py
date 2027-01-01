@@ -12,7 +12,7 @@ import time
 from typing import Optional
 
 import qt_compat as qt
-from qt_compat import (QColor, QConicalGradient, QFont, QLinearGradient,
+from qt_compat import (QColor, QFont, QLinearGradient,
                        QPainter, QPainterPath, QPen, QRadialGradient, QPointF,
                        QRectF, Qt, QTimer, QWidget)
 

@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import qt_compat as qt
 from qt_compat import (QApplication, QLabel, QMenu, QMessageBox,
                        QSystemTrayIcon, QWidget, Qt, QTimer, QEvent, QLockFile,
-                       QAction, QColor, QFont, QIcon, QPainter)
+                       QAction, QFont, QIcon)
 
 from pet_avatar import PetAvatar
 import pet_tuning as PT       # v0.30.9 观感调参（飞天高度等，与设置面板同一来源）

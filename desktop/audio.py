@@ -9,7 +9,6 @@
 拉回合理值 → 返回可读诊断文本（设备名 / 是否修复 / 端点列表），供界面展示。
 """
 import ctypes
-import os
 import re
 import sys
 from uuid import UUID

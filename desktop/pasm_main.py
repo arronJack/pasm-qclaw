@@ -169,7 +169,6 @@ def _main() -> int:
         logging.warning("migrate 跳过: %s", _mex)
 
     from qt_compat import QApplication, QFont
-    from qt_compat import QMessageBox, QSystemTrayIcon  # noqa: F401 (触发托盘支持)
 
     # ── v0.31.0：冻结版「右栏真浏览器」自检开关 ────────────────────────────
     # 为什么要它：右栏的效果区靠 QtWebEngine（内嵌 Chromium），而它在打包后

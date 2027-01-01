@@ -29,8 +29,6 @@ import json
 import os
 import time
 import urllib.error
-import urllib.parse
-import urllib.request
 from typing import Callable, Optional
 
 import connector_http as CH

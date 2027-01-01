@@ -20,7 +20,6 @@
 """
 from __future__ import annotations
 
-import os
 
 #: 重活任务（需要长输出/多步推理）—— 与 `pasm_companion._HEAVY_TASKS` 同口径
 HEAVY_TASKS = {"filegen", "project", "dev", "copy", "skill", "code", "brain"}

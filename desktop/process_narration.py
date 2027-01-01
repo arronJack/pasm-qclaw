@@ -129,6 +129,5 @@ def selftest() -> int:
 
 
 if __name__ == "__main__":
-    import sys
     t0 = time.time()
     raise SystemExit(selftest())

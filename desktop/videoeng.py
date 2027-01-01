@@ -33,7 +33,6 @@ import json
 import os
 import sys
 import time
-import urllib.parse
 import uuid
 
 _ARK_BASE = "https://ark.cn-beijing.volces.com/api/v3"
@@ -616,7 +615,6 @@ def find_comfy_main(cfg: dict) -> str:
     ex = str((cfg or {}).get("comfy_main") or "").strip()
     if ex and os.path.isfile(ex) and ex.endswith("main.py"):
         return ex
-    import glob as _g
     roots = []
     home = os.path.expanduser("~")
     for sub in ("Desktop", "Downloads", ""):

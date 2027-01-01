@@ -47,7 +47,7 @@ os.environ.setdefault(
     "QTWEBENGINE_CHROMIUM_FLAGS",
     "--disable-gpu --disable-software-rasterizer --no-sandbox --disable-dev-shm-usage")
 
-from qt_compat import QTimer, Qt, QtWidgets          # noqa: E402
+from qt_compat import Qt, QtWidgets          # noqa: E402
 from qt_compat import QLabel, QVBoxLayout, QWidget   # noqa: E402
 
 # --------------------------------------------------------------------------
